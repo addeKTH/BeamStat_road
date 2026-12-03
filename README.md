@@ -35,7 +35,8 @@ in bold and shaded; `BS.equivAB`, run in the page after the load effects); Expor
 the report with the U items, and in the full report the A/B table and U on pages of their own, U
 first. BK4 by default. Every input box shown and checked; a tab with an error in red.
 In s_U a series a:s:b means axles at a to b, s apart, so its spacings: 4:4:16 = four axles 4 m
-apart (`parseGaps`; `2026-12-03b`).
+apart (`parseGaps`; `2026-12-03b`). v_U below 10 km/h becomes 0 (D = 0 there by (17-1)), above
+120 km/h 120, in the box too (`2026-12-03c`).
 
 ## Disclaimer
 

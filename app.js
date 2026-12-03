@@ -15,7 +15,7 @@
 (function () {
 'use strict';
 const $ = id => document.getElementById(id);
-const VER = '2026-12-03b';
+const VER = '2026-12-03c';
 
 // ---------------------------------------------------------- default input
 const def = { L: '20 20', EI: '35E9', dL: '0.1', BK: 'BK4', dx: '0.2', w: '3', gap: '45', v: '80', shw: 'Section', EIopt: 'L/delta = 400',   // EIopt '' = EI typed
@@ -26,7 +26,7 @@ const EIlabel = o => `<i>L</i>/<i>δ</i><sub>V</sub> = ${o.slice(10)}   (${o.end
 // input limits, as Main_gui: element size, elements, total length (m), carriageway (m), LM length (m)
 const dLmin = 0.01, nElMax = 5000, Lmin = 1, Lmax = 2000, wMin = 3, wMax = 40, Llm = 200;
 const nLaneMax = 6;   // most lanes in the menu of w; a wider carriageway is typed
-const nAxMax = 100, uVmax = 120, uQmax = 100, uAmax = 100;            // special vehicle: axles, km/h, kN/m, m
+const nAxMax = 100, uVmin = 10, uVmax = 120, uQmax = 100, uAmax = 100;            // special vehicle: axles, km/h, kN/m, m
 const shwList = ['Section', 'Critical', 'Envelope'], bkList = ['BK1', 'BK2', 'BK3', 'BK4'], gapList = ['45', '25'];
 const typList = 'abcdefghijklmno'.split('');                          // TRVINFRA-00331 Bilaga 1
 const lmList = ['LM1', 'LM2'];                                        // EN 1991-2:2024
@@ -371,10 +371,12 @@ function readInput() {
     let uS = sTxt === '' ? [] : parseGaps(sTxt), uP = parseVec($('iUP').value);
     if (uS && uS.length === 1 && uS[0] === 0) uS = [];
     if (uP && uP.length === 1 && uS && uS.length) uP = new Array(uS.length + 1).fill(uP[0]);
-    const uV = scalar($('iUV').value), uQ = scalar($('iUQ').value), uA = scalar($('iUA').value);
+    let uV = scalar($('iUV').value);
+    const uQ = scalar($('iUQ').value), uA = scalar($('iUA').value);
+    if (uV !== null && (uV < uVmin || uV > uVmax)) { uV = uV > uVmax ? uVmax : 0; $('iUV').value = String(uV); }   // below 10 km/h D = 0 (17-1): 0; above 120: 120
     const okP = !!uP && uP.every(v => v > 0) && uP.length <= nAxMax;
     const okS = !!uS && uS.every(v => v > 0) && (!okP || uS.length === uP.length - 1);
-    const okU = uV !== null && uV >= 0 && uV <= uVmax, okQ = uQ !== null && uQ >= 0 && uQ <= uQmax, okA = uA !== null && uA >= 0 && uA <= uAmax;
+    const okU = uV !== null, okQ = uQ !== null && uQ >= 0 && uQ <= uQmax, okA = uA !== null && uA >= 0 && uA <= uAmax;
     inp.uv = okP && okS && okU && okQ && okA ? { P: uP.map(v => v * 1e3), s: uS, v: uV, q: uQ * 1e3, a: uA } : null;
     drawU();                                                     // its sketch in the tab Special vehicle
     const nW = $('nW');
