@@ -34,6 +34,8 @@ D of U by (17-1) with 8(v_U - 10), not the 80 printed in TRVINFRA-00331 v3.0; th
 in bold and shaded; `BS.equivAB`, run in the page after the load effects); Export sheet EquivalentAB;
 the report with the U items, and in the full report the A/B table and U on pages of their own, U
 first. BK4 by default. Every input box shown and checked; a tab with an error in red.
+In s_U a series a:s:b means axles at a to b, s apart, so its spacings: 4:4:16 = four axles 4 m
+apart (`parseGaps`; `2026-12-03b`).
 
 ## Disclaimer
 

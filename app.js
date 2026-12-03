@@ -15,7 +15,7 @@
 (function () {
 'use strict';
 const $ = id => document.getElementById(id);
-const VER = '2026-12-03a';
+const VER = '2026-12-03b';
 
 // ---------------------------------------------------------- default input
 const def = { L: '20 20', EI: '35E9', dL: '0.1', BK: 'BK4', dx: '0.2', w: '3', gap: '45', v: '80', shw: 'Section', EIopt: 'L/delta = 400',   // EIopt '' = EI typed
@@ -88,6 +88,26 @@ function parseVec(str) {
         }
         return out.length ? out : null;
     } catch (e) { return null; }
+}
+// The axle spacings from the box s_U: single values as parseVec, and a:s:b (a:b) as axles at
+// the positions a to b, so their spacings, 4:4:16 = 4 4 4 (four axles 4 m apart); a series
+// must give at least two axles.  null if they cannot be read; at most 1000 spacings.
+function parseGaps(str) {
+    if (String(str).length > maxIn) return null;
+    let s = String(str).replace(/,/g, '.').replace(/;/g, ' ').replace(/[[\]]/g, ' ').trim();
+    if (!s) return null;
+    s = s.replace(/\s*:\s*/g, ':').replace(/([*/^+(-])\s+/g, '$1').replace(/\s+([*/^)])/g, '$1');
+    const out = [];
+    for (const tok of s.split(/\s+/)) {
+        const p = parseVec(tok);
+        if (!p) return null;
+        if (tok.includes(':')) {
+            if (p.length < 2) return null;
+            for (let k = 1; k < p.length; k++) out.push(Number((p[k] - p[k - 1]).toFixed(9)));   // the spacings of the series
+        } else out.push(...p);
+        if (out.length > 1000) return null;
+    }
+    return out;
 }
 // The span lengths from the box L.  L1:dL:Ltot is a first span L1, then spans of dL up to the
 // total length Ltot, which comes back in .s rounded down to whole spans (10:10:59 is 10:10:50);
@@ -348,7 +368,7 @@ function readInput() {
     // the special vehicle: axle loads (one value = every axle), spacings (empty or 0: one
     // axle), speed, q and its distance; its sketch as soon as they are valid, ticked or not
     const sTxt = $('iUS').value.trim();
-    let uS = sTxt === '' ? [] : parseVec(sTxt), uP = parseVec($('iUP').value);
+    let uS = sTxt === '' ? [] : parseGaps(sTxt), uP = parseVec($('iUP').value);
     if (uS && uS.length === 1 && uS[0] === 0) uS = [];
     if (uP && uP.length === 1 && uS && uS.length) uP = new Array(uS.length + 1).fill(uP[0]);
     const uV = scalar($('iUV').value), uQ = scalar($('iUQ').value), uA = scalar($('iUA').value);
