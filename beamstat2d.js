@@ -179,23 +179,43 @@ BS.determiningLength = function (Ls) {
 };
 // dynamic allowance (%), TRVINFRA-00331 (8-1), at most 35 %
 BS.dynAllowance = (L, v) => Math.min((180 + 8 * (v - 10)) / (20 + L), 35);
+// dynamic allowance (%) of a heavy transport, TRVINFRA-00331 (17-1); 0 for v <= 10 km/h.
+// v3.0 prints 80(v - 10), a misprint (2026-12-03): TDOK 2013:0267 v1-v7 and TRVINFRA-00331
+// v1.0, v2.0 have 8(v - 10), as (8-1), and (17-2) = 740/(20 + L) is (8-1) at 80 km/h; so 8
+// here.  No upper limit in the longitudinal direction (35 % only transversely, K224275).
+BS.dynTransport = (L, v) => (v <= 10 ? 0 : (180 + 8 * (v - 10)) / (20 + L));
 
-BS.loadEffect = function (IL, type, opt0) {
-    const opt = Object.assign({ v: 80, dyn: true, both: true, Lphi: null, BK: 'BK1', gapL: 45, dx: 0.2, w: 3, freq: false }, opt0 || {});
-    if (opt0 && opt0.w == null && opt0.lanes != null) opt.w = 3 * opt0.lanes;   // the earlier input: lanes of LM1
-    const T = BS.vehicleModel(type, opt.BK, opt.gapL, opt.w, opt.freq);
-    const x = IL.x, dL = IL.dL, n = x.length, Gr = toGrid(T, dL, opt.dx), G0 = Gr.G;
-
-    // determining length and dynamic allowance, one value for the bridge
+const optDefaults = o => Object.assign({ v: 80, dyn: true, both: true, Lphi: null, BK: 'BK1', gapL: 45, dx: 0.2, w: 3, freq: false, uv: null }, o || {});
+// spans and determining length of the dynamic allowance
+function phiLength(IL, opt) {
+    const x = IL.x, n = x.length;
     const sup = [...new Set(IL.supX.filter((_, i) => IL.supDir[i] === 1))].sort((a, b) => a - b);
     const Ls = []; for (let i = 1; i < sup.length; i++) Ls.push(sup[i] - sup[i - 1]);
     if (!Ls.length) Ls.push(x[n - 1] - x[0]);
-    const Lphi = opt.Lphi === null ? BS.determiningLength(Ls) : opt.Lphi;
-    let Dp = BS.dynAllowance(Lphi, opt.v), phi = 1;
+    return [opt.Lphi === null || opt.Lphi === undefined ? BS.determiningLength(Ls) : opt.Lphi, Ls];
+}
+// the arrangements to sweep: the vehicle in one or both running directions, and for q on
+// one side only (G.qs = 3, the special vehicle, K224267) q before or after it
+function runWays(G, both) {
+    let Gd = [G]; if (both) Gd.push(mirror(G));
+    if (G.qs === 3) Gd = Gd.flatMap(g => [Object.assign({}, g, { qs: 1 }), Object.assign({}, g, { qs: 2 })]);
+    return Gd;
+}
+
+BS.loadEffect = function (IL, type, opt0) {
+    const opt = optDefaults(opt0);
+    if (opt0 && opt0.w == null && opt0.lanes != null) opt.w = 3 * opt0.lanes;   // the earlier input: lanes of LM1
+    const T = BS.vehicleModel(type, opt.BK, opt.gapL, opt.w, opt.freq, opt.uv);
+    const x = IL.x, dL = IL.dL, n = x.length, Gr = toGrid(T, dL, opt.dx), G0 = Gr.G;
+
+    // determining length and dynamic allowance, one value for the bridge; the special
+    // vehicle by (17-1) at its own speed
+    const [Lphi, Ls] = phiLength(IL, opt);
+    let Dp = T.name === 'U' ? BS.dynTransport(Lphi, T.v) : BS.dynAllowance(Lphi, opt.v), phi = 1;
     if (opt.dyn && !T.name.startsWith('LM')) phi = 1 + Dp / 100; else Dp = 0;   // LM1, LM2: included in the loads
 
-    // every quantity, in one or both directions; D also on d and r (B:c)
-    const Gd = [G0]; if (opt.both) Gd.push(mirror(G0));
+    // every quantity, in one or both directions (and q on either side of U); D also on d and r (B:c)
+    const Gd = runWays(G0, opt.both);
     const Q = ['M', 'V', 'd', 'r', 'RF'], out = {}, dr = {};
     for (const q of Q) {
         const f = phi, cols = IL[q], m = cols.length;
@@ -203,10 +223,10 @@ BS.loadEffect = function (IL, type, opt0) {
         for (let j = 0; j < m; j++) {
             lo[j] = sweep(cols[j], dL, n, Gd[0], f, -1);
             hi[j] = sweep(cols[j], dL, n, Gd[0], f, +1);
-            if (Gd.length > 1) {
-                const a = sweep(cols[j], dL, n, Gd[1], f, -1), b = sweep(cols[j], dL, n, Gd[1], f, +1);
-                if (a < lo[j]) { lo[j] = a; dlo[j] = 2; }
-                if (b > hi[j]) { hi[j] = b; dhi[j] = 2; }
+            for (let k = 1; k < Gd.length; k++) {
+                const a = sweep(cols[j], dL, n, Gd[k], f, -1), b = sweep(cols[j], dL, n, Gd[k], f, +1);
+                if (a < lo[j]) { lo[j] = a; dlo[j] = k + 1; }
+                if (b > hi[j]) { hi[j] = b; dhi[j] = k + 1; }
             }
         }
         out[q] = [lo, hi]; dr[q] = [dlo, dhi];
@@ -246,6 +266,153 @@ BS.loadEffect = function (IL, type, opt0) {
     return out;
 };
 
+// ================================================== equivalent A/B of the special vehicle
+// TRVINFRA-00331 K164852 (individual load effect calculation): per type vehicle a to o, in
+// one lane with its own q and D by (8-1) at opt.v, the smallest A (a) or B (b to o) at
+// which it gives at least the effect of U at the critical sections of U: in each span (and
+// overhang) the section of its largest M and V of each sign (V at a node is the value just
+// right of it), and every vertical support, both signs.  q does not scale with A/B, so for
+// the vehicles with q the value is the root of f(X) = e (false position, Illinois), the
+// others are linear.  A of vehicle a is converted to B with the A/B of opt.BK.  As equivAB in
+// BeamStat2D.m (version 2, 2026-12-03).
+//   Q = BS.equivAB(IL, opt, LEu)   opt as loadEffect, with opt.uv; LEu the load effect of U
+//                                  if already computed (else computed here); opt.prog(fr)
+//                                  for progress, returning true cancels (Q = null)
+//   Q.names a to o; Q.X (A for a, B for the others), Q.A, Q.B (N), Q.gov, Q.x the governing
+//   effect and section, Q.low the index of the lowest B; Q.crit {eff, x, Eu, X[row][vehicle]}
+//   with Eu signed; Q.ratio, Q.BK, Q.Du, Q.Dt (%), Q.Lphi, Q.vU, Q.v, Q.dyn, Q.Tu, Q.LEu.
+//   Infinity: the vehicle cannot cover U there.
+BS.equivAB = function (IL, opt0, LEu0) {
+    const opt = optDefaults(opt0);
+    const names = 'abcdefghijklmno'.split(''), nV = names.length;
+    const x = IL.x, dL = IL.dL, n = x.length;
+    const [Lphi] = phiLength(IL, opt);
+    const Tu = BS.vehicleModel('U', null, null, 3, false, opt.uv);
+    let Dt = BS.dynAllowance(Lphi, opt.v), Du = BS.dynTransport(Lphi, Tu.v);
+    if (!opt.dyn) { Dt = 0; Du = 0; }
+    const pt = 1 + Dt / 100;
+    const Tbk = BS.vehicleModel('c', opt.BK, opt.gapL, 3), ratio = Tbk.A / Tbk.B;   // A/B of the class
+    const LEu = LEu0 || BS.loadEffect(IL, 'U', Object.assign({}, opt, { w: 3 }));
+
+    // the effects to cover; the reactions at vertical supports only
+    let iv = IL.supDir.map((d, i) => (d === 1 ? i : -1)).filter(i => i >= 0);
+    if (!iv.length) iv = IL.supX.map((_, i) => i);
+    const ef = [['Mmax', 'M', 1], ['Mmin', 'M', -1], ['Vmax', 'V', 1], ['Vmin', 'V', -1], ['RFmax', 'RF', 1], ['RFmin', 'RF', -1]];
+    const E = ef.map(([, qn, s]) => {
+        const cols = qn === 'RF' ? iv : IL[qn].map((_, i) => i), xs = qn === 'RF' ? iv.map(i => IL.supX[i]) : Array.from(IL.xp);
+        let tol = 0;
+        cols.forEach(c => { tol = Math.max(tol, Math.abs(LEu[qn][0][c]), Math.abs(LEu[qn][1][c])); });
+        tol *= 1e-6;
+        const eu = cols.map(c => { const v = s * LEu[qn][s > 0 ? 1 : 0][c]; return v <= tol ? NaN : v; });   // NaN: nothing to cover
+        return { cols, xs, eu };
+    });
+
+    // critical sections: per span (and overhang) the largest of U, each sign; every reaction
+    const xb = [...new Set([x[0], ...IL.supX.filter((_, i) => IL.supDir[i] === 1), x[n - 1]])].sort((a, b) => a - b);
+    const cr = E.map((Ee, e) => {
+        const c = Ee.eu.map(() => false);
+        if (ef[e][1] === 'RF') return Ee.eu.map(v => !isNaN(v));
+        for (let b = 0; b + 1 < xb.length; b++) {
+            // V at a node is the value just right of it, so the right end of a span belongs
+            // to the next one, except at the end of the beam
+            let xr = xb[b + 1] + 1e-9;
+            if (ef[e][1] === 'V' && b < xb.length - 2) xr = xb[b + 1] - 1e-9;
+            let j = -1, best = -Infinity;
+            Ee.xs.forEach((xv, i) => { if (xv >= xb[b] - 1e-9 && xv <= xr && !isNaN(Ee.eu[i]) && Ee.eu[i] > best) { best = Ee.eu[i]; j = i; } });
+            if (j >= 0) c[j] = true;
+        }
+        return c;
+    });
+
+    // per vehicle and critical section: the value needed (Infinity: cannot cover it)
+    const X = names.map(() => ef.map(() => null));
+    for (let k = 0; k < nV; k++) {
+        const T1 = BS.vehicleModel(names[k], [1, 1], opt.gapL, 3);   // A = B = 1 N
+        const Gd = runWays(toGrid(T1, dL, opt.dx).G, opt.both);
+        ef.forEach(([, qn, s], e) => {
+            const Ee = E[e], Xk = Ee.eu.map(() => NaN);
+            Ee.cols.forEach((c, i) => {
+                if (!cr[e][i]) return;
+                const z = IL[qn][c], eu = Ee.eu[i];
+                const P = Gd.map(G => sweepParts(z, dL, n, G, s));
+                const fX = (ph, useQ) => Math.max(...P.map(p => sweepComb(p, ph, s, useQ)));   // max of s*effect
+                const a = fX(pt, false);                                 // axles alone, per N of A or B
+                if (!(a > 0)) { Xk[i] = Infinity; return; }
+                if (T1.q === 0) { Xk[i] = eu / a; return; }              // linear in the value
+                const C = sideInt(z, dL, s), Qm = T1.q * s * C[n - 1];   // upper bound of the q part
+                Xk[i] = rootIllinois(Xv => fX(pt * Xv, true), eu, Math.max((eu - Qm) / a, 0), eu / a);
+            });
+            X[k][e] = Xk;
+        });
+        if (typeof opt.prog === 'function' && opt.prog((k + 1) / nV)) return null;
+    }
+
+    // the critical sections and the value each vehicle needs there
+    const crit = { eff: [], x: [], Eu: [], X: [] };
+    ef.forEach(([nm, , s], e) => E[e].eu.forEach((v, i) => {
+        if (!cr[e][i]) return;
+        crit.eff.push(nm); crit.x.push(E[e].xs[i]); crit.Eu.push(s * v);
+        crit.X.push(names.map((_, k) => X[k][e][i]));
+    }));
+    // per vehicle: the largest over the critical sections
+    const Q = { names, X: [], gov: [], x: [], crit };
+    for (let k = 0; k < nV; k++) {
+        let v = NaN, j = -1;
+        crit.X.forEach((r, i) => { if (!isNaN(r[k]) && (isNaN(v) || r[k] > v)) { v = r[k]; j = i; } });
+        Q.X.push(v); Q.gov.push(j >= 0 ? crit.eff[j] : ''); Q.x.push(j >= 0 ? crit.x[j] : NaN);
+    }
+    Q.B = Q.X.map((v, k) => (names[k] === 'a' ? v / ratio : v));   // in B: vehicle a through the A/B of the class
+    Q.A = Q.B.map(v => v * ratio);
+    Q.low = -1; let bl = Infinity;
+    // the first of the lowest; values within 1e-9 tie (i and l, j and g are equal but for round-off)
+    Q.B.forEach((v, k) => { if (v < bl * (1 - 1e-9)) { bl = v; Q.low = k; } });
+    Object.assign(Q, { ratio, BK: Tbk.BK || '', Du, Dt, Lphi, vU: Tu.v, v: opt.v, dyn: opt.dyn, Tu, LEu });
+    return Q;
+};
+
+// the fields of sweep split in the axle part (per unit phi) and the q part, so that the
+// envelope can be formed for many values of phi without a new field
+function sweepParts(z, dL, n, G, s) {
+    const C = sideInt(z, dL, s), P = { G };
+    const part = kg => {
+        const a = field(z, C, G.g[kg - 1], 1, G, kg, n), q = field(z, C, G.g[kg - 1], 0, G, kg, n);
+        for (let b = 0; b < a.F.length; b++) a.F[b] -= q.F[b];
+        return { A: a.F, Q: q.F, i0: a.i0 };
+    };
+    P.p1 = part(1); if (G.g.length === 2) P.p2 = part(2);
+    return P;
+}
+// the largest s*effect from the parts of sweepParts at phi; useQ false = axles alone
+function sweepComb(P, phi, s, useQ) {
+    const G = P.G, comb = p => { const F = new Float64Array(p.A.length); for (let b = 0; b < F.length; b++) F[b] = phi * p.A[b] + (useQ ? p.Q[b] : 0); return F; };
+    const F1 = comb(P.p1);
+    let best = -Infinity;
+    if (!P.p2) { for (let b = 0; b < F1.length; b++) if (s * F1[b] > best) best = s * F1[b]; return best; }
+    const S = bestAhead(comb(P.p2), s, G.step), nr = S.length, sh = G.g[0].k[G.g[0].k.length - 1] + G.gap;
+    for (let b = 0; b < F1.length; b++) {
+        const r = Math.min(Math.max(P.p1.i0 + b + sh - P.p2.i0, 0), nr - 1), v = s * F1[b] + S[r];
+        if (v > best) best = v;
+    }
+    return best;
+}
+// smallest X in [lo, hi] with f(X) >= e, f nondecreasing and piecewise linear: false
+// position with the Illinois change, bisection when it leaves the bracket
+function rootIllinois(f, e, lo, hi) {
+    let flo = f(lo), fhi = f(hi), side = 0;
+    if (flo >= e) return lo;
+    for (let it = 0; it < 100; it++) {
+        const w = hi - lo;
+        if (w <= 1e-7 * Math.max(hi, Number.EPSILON) || fhi - e <= 1e-10 * Math.abs(e)) break;
+        const gl = e - flo, gh = fhi - e;
+        let xm = lo + w * gl / (gl + gh);
+        if (!(xm > lo && xm < hi)) xm = (lo + hi) / 2;
+        const fm = f(xm);
+        if (fm >= e) { if (side === 1) flo = e - (e - flo) / 2; hi = xm; fhi = fm; side = 1; }   // Illinois
+        else { if (side === -1) fhi = e + (fhi - e) / 2; lo = xm; flo = fm; side = -1; }
+    }
+    return hi;
+}
+
 // cumulative integral of the part of the influence line that q loads
 function sideInt(z, dL, s) {
     const n = z.length, C = new Float64Array(n);
@@ -282,8 +449,8 @@ function field(z, C, g, phi, G, kg, n) {
         const left = kg === 1 || G.qf === 2, end = kg === 2 || !two, gap = !end && G.qf === 2;
         for (let b = 0; b < nI; b++) {
             const i = i0 + b;
-            if (left) F[b] += q * C[cl(i - mz)];
-            if (end) F[b] += q * (Ce - C[cl(i + Kg + mz)]);
+            if (left && G.qs !== 2) F[b] += q * C[cl(i - mz)];
+            if (end) { if (G.qs !== 1) F[b] += q * (Ce - C[cl(i + Kg + mz)]); }
             else if (gap) F[b] -= q * C[cl(i + Kg + mz)];
         }
     }
@@ -345,7 +512,7 @@ function config(h, x, dL, n, G, phi, s) {
     const m = G.mz * dL, w = new Float64Array(n);
     if (G.q > 0 && G.qf > 0) {
         for (let i = 0; i < n; i++) {
-            let on = x[i] <= z1 - m || x[i] >= z2 + m || G.qf === 3;
+            let on = (x[i] <= z1 - m && G.qs !== 2) || (x[i] >= z2 + m && G.qs !== 1) || G.qf === 3;
             if (G.qf === 2 && gz && x[i] >= gz[0] + m && x[i] <= gz[1] - m) on = true;
             if (on && s * h[i] > 0) w[i] = G.q;
         }
@@ -359,7 +526,7 @@ function config(h, x, dL, n, G, phi, s) {
 // the vehicle on the element grid: axle offsets, free distance, its step and the q margin
 // in nodes
 function toGrid(T, dL, dx) {
-    const G = { q: T.q, qf: T.qf, qAll: T.qAll, step: dx > 0 ? Math.max(rnd(Math.max(dx, 0.1) / dL), 1) : 0, g: [] };
+    const G = { q: T.q, qf: T.qf, qAll: T.qAll, qs: T.qs || 0, step: dx > 0 ? Math.max(rnd(Math.max(dx, 0.1) / dL), 1) : 0, g: [] };
     let snap = 0;
     for (const g of T.g) {
         const k = g.off.map(v => rnd(v / dL));
@@ -392,12 +559,24 @@ BS.lanes = function (w) {
     const n1 = Math.floor(w / 3 + 1e-9);
     return [n1, 3, w - 3 * n1];
 };
-BS.vehicleModel = function (type, BK, gapL, w, freq) {
+BS.vehicleModel = function (type, BK, gapL, w, freq, uv) {
     BK = BK === undefined || BK === null ? 'BK1' : BK;
     gapL = gapL === undefined || gapL === null ? 45 : gapL;
     w = w === undefined || w === null ? 3 : w;
     const aQ = [0.9, 0.9, 0], aq1 = 0.8, aqi = 1, aqr = 1;       // TSFS 2018:57 Table 11.1
     const ty = String(type).toUpperCase();
+    if (ty === 'U') {                                            // special vehicle, a heavy transport (chapter 17)
+        if (!uv || !uv.P || !uv.P.length) throw new Error('the special vehicle needs uv.P (and uv.s, uv.v)');
+        const P = Array.from(uv.P), s = uv.s ? Array.from(uv.s) : [];
+        if (s.length !== P.length - 1) throw new Error('uv.s must have one value less than uv.P');
+        const off = [0]; s.forEach(v => off.push(off[off.length - 1] + v));
+        // q in front of or behind it, K224267: 5 kN/m at least 2.5 m from the outer axles,
+        // unless uv.q (N/m) and uv.a (m) give other values; q = 0: the axles alone
+        const q = uv.q == null ? 5e3 : uv.q, qm = uv.a == null ? 2.5 : uv.a, Ltot = off[off.length - 1];
+        return { name: 'U', A: NaN, B: NaN, BK: '', lanes: 1, fv: 1, w, v: uv.v == null ? 10 : uv.v,
+                 g: [{ off, P }], dmin: 0, qf: q > 0 ? 1 : 0, qm, q, qAll: 0, qs: q > 0 ? 3 : 0,
+                 x: off.slice(), P: P.slice(), grp: P.map(() => 1), Ltot, qseg: q > 0 ? [[-Infinity, -qm], [Ltot + qm, Infinity]] : [] };
+    }
     if (ty === 'LM1') {                                          // Table 6.2 on the lanes of Table 6.1
         const [n1, wl, wr] = BS.lanes(w), Qi = [300, 200, 100];
         let Q = 0; for (let i = 0; i < Math.min(n1, 3); i++) Q += aQ[i] * Qi[i];

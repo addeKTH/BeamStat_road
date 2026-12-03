@@ -5,31 +5,41 @@
    (xlsx), Print (report by browser print to PDF).
 
    Andreas Andersson, 2026-11-05 (assisted by Claude)
+   Version 2, 2026-12-03 (assisted by Claude), as matlab/ver2/Main_gui.m: the special vehicle U
+   (a heavy transport, TRVINFRA-00331 chapter 17) in its own input tab with a tick box and a
+   sketch, and its equivalent A/B per type vehicle (tab Load effect); input in the tabs Bridge,
+   Load and Special vehicle (every box shown and checked, a tab with an error in red); results
+   in the tabs Influence lines, Result table and Load effect; x_p right of the model sketch;
+   BK4 by default.
 ---------------------------------------------------------------------------*/
 (function () {
 'use strict';
 const $ = id => document.getElementById(id);
-const VER = '2026-11-09e';
+const VER = '2026-12-03a';
 
 // ---------------------------------------------------------- default input
-const def = { L: '20 20', EI: '35E9', dL: '0.1', BK: 'BK1', dx: '0.2', w: '3', gap: '45', v: '80', shw: 'Section', EIopt: 'L/delta = 400' };   // EIopt '' = EI typed
+const def = { L: '20 20', EI: '35E9', dL: '0.1', BK: 'BK4', dx: '0.2', w: '3', gap: '45', v: '80', shw: 'Section', EIopt: 'L/delta = 400',   // EIopt '' = EI typed
+              uP: '100 150 150 150', uS: '3 1.4 1.4', uV: '10', uQ: '5', uA: '2.5' };    // special vehicle U: kN, m, km/h, kN/m, m
 // EI from the deflection limit, TRVINFRA-00331 10.3.2.2.1: the options and the menu text
 const EIopts = ['L/delta = 400', 'L/delta = 300'];
 const EIlabel = o => `<i>L</i>/<i>δ</i><sub>V</sub> = ${o.slice(10)}   (${o.endsWith('400') ? '1975 rules and later' : '1960 rules and earlier'})`;
 // input limits, as Main_gui: element size, elements, total length (m), carriageway (m), LM length (m)
 const dLmin = 0.01, nElMax = 5000, Lmin = 1, Lmax = 2000, wMin = 3, wMax = 40, Llm = 200;
 const nLaneMax = 6;   // most lanes in the menu of w; a wider carriageway is typed
+const nAxMax = 100, uVmax = 120, uQmax = 100, uAmax = 100;            // special vehicle: axles, km/h, kN/m, m
 const shwList = ['Section', 'Critical', 'Envelope'], bkList = ['BK1', 'BK2', 'BK3', 'BK4'], gapList = ['45', '25'];
 const typList = 'abcdefghijklmno'.split('');                          // TRVINFRA-00331 Bilaga 1
 const lmList = ['LM1', 'LM2'];                                        // EN 1991-2:2024
-const grpList = [['EN 1991-2', lmList], ['TRVINFRA-00331', typList]];
-const loadList = [...lmList, ...typList];                             // the order of the results
-const groupOf = n => (n.startsWith('LM') ? 'EN 1991-2:2024' : 'TRVINFRA-00331');
+const usrList = ['U'];                                                // special vehicle, heavy transport
+const grpList = [['EN 1991-2', lmList], ['TRVINFRA-00331', typList]];   // the menu; U has its own tick box
+const loadList = [...lmList, ...typList, ...usrList];                 // the order of the results
+const groupOf = n => (n === 'U' ? 'special vehicle, heavy transport' : n.startsWith('LM') ? 'EN 1991-2:2024' : 'TRVINFRA-00331');
 const co = ['#0072BD', '#D95319'], nMax = 2e6, snapTol = 0.05;        // axles moved more are reported (m)
 
 // shared state (as Main_gui)
 let inp = {}, mdl = {}, ILa = null, IL = null, LE = null, sup = [], jx = 0, xp = 0, sig = '';
 let xpAuto = true, L0 = '', inputOK = true, sel = ['LM1'], allS = new Map(), allN = [], allR = [], modelMap = null, tProg = 0;
+let EQ = null, uSig = '';             // equivalent A/B of U (BS.equivAB) and the vehicle behind it
 const ui = { busy: false, stopReq: false, stopOn: false, stopTimer: null, abort: null };
 
 // ============================================================ helpers
@@ -176,11 +186,27 @@ function setDefaults() {
     $('iL').value = def.L; $('iEI').value = def.EI; ui.dLset = def.dL;
     $('iBK').value = def.BK; $('iDx').value = def.dx; $('iW').value = def.w; $('iGap').value = def.gap;
     $('iV').value = def.v; $('iShw').value = def.shw;
+    $('iUP').value = def.uP; $('iUS').value = def.uS; $('iUV').value = def.uV; $('iUQ').value = def.uQ; $('iUA').value = def.uA;
     $('tPhi').checked = true; $('tD').checked = true; $('tR').checked = false; $('tF').checked = false;
     sel = ['LM1']; xpAuto = true; L0 = ''; sup = []; sig = '';
     ui.EIopt = def.EIopt; ui.EIkey = '';
 }
-for (const id of ['iL', 'iBK', 'iDx', 'iW', 'iGap', 'iV']) $(id).addEventListener('change', () => updateModel());
+for (const id of ['iL', 'iBK', 'iDx', 'iW', 'iGap', 'iV', 'iUP', 'iUS', 'iUV', 'iUQ', 'iUA']) $(id).addEventListener('change', () => updateModel());
+// the tab groups: a click on a title shows its panel; the menus close
+document.querySelectorAll('.tabbar').forEach(bar => bar.querySelectorAll('.tab').forEach(t => t.addEventListener('click', ev => {
+    ev.stopPropagation();
+    bar.querySelectorAll('.tab').forEach(o => { o.classList.toggle('on', o === t); $(o.dataset.tab).classList.toggle('on', o === t); });
+    closeMenus(); placeU();
+})));
+// the tick box of U just after its name (measured once its tab is shown)
+const placeU = () => { const w = $('uTtl').offsetWidth; if (w) $('tU').style.left = ($('uTtl').offsetLeft + w + 6) + 'px'; };
+const closeMenus = () => { mT.style.display = 'none'; $('mEI').style.display = 'none'; $('mW').style.display = 'none'; };
+// a menu below an element in a tab: its position in the figure
+const below = (m, el) => {
+    const f = $('fig').getBoundingClientRect(), r = el.getBoundingClientRect();
+    m.style.left = (r.left - f.left) + 'px'; m.style.top = (r.bottom - f.top + 1) + 'px'; m.style.display = 'block';
+};
+$('tU').addEventListener('change', () => setSel($('tU').checked ? [...sel, ...usrList] : sel.filter(n => !usrList.includes(n))));
 // a typed EI ends the computed one
 $('iEI').addEventListener('change', () => {
     ui.EIopt = ''; ui.EIkey = ''; $('iEI').classList.remove('auto');
@@ -198,7 +224,7 @@ $('bEI').addEventListener('click', ev => {
         d.addEventListener('click', e => { e.stopPropagation(); m.style.display = 'none'; ui.EIopt = o; ui.EIkey = ''; updateModel(); });
         m.appendChild(d);
     });
-    m.style.left = $('bEI').offsetLeft + 'px'; m.style.top = ($('bEI').offsetTop + 22) + 'px'; m.style.display = 'block';
+    below(m, $('bEI'));
     $('mLoad').style.display = 'none'; $('mW').style.display = 'none';
 });
 // the lanes menu of w: the width of that many lanes 3 m wide
@@ -213,7 +239,7 @@ $('bW').addEventListener('click', ev => {
         d.addEventListener('click', e => { e.stopPropagation(); m.style.display = 'none'; $('iW').value = String(3 * k); updateModel(); });
         m.appendChild(d);
     }
-    m.style.left = $('iW').offsetLeft + 'px'; m.style.top = ($('iW').offsetTop + 23) + 'px'; m.style.display = 'block';
+    below(m, $('iW'));
     $('mLoad').style.display = 'none'; $('mEI').style.display = 'none';
 });
 $('idL').addEventListener('change', e => { ui.dLset = e.target.value.trim(); updateModel(); });
@@ -253,12 +279,12 @@ const toggleLoad = ev => {
     if (ui.busy) return;
     $('mEI').style.display = 'none'; $('mW').style.display = 'none';
     if (mT.style.display === 'block') { mT.style.display = 'none'; return; }
-    mT.style.left = $('iLoad').offsetLeft + 'px'; mT.style.top = ($('iLoad').offsetTop + 23) + 'px'; mT.style.display = 'block';
+    below(mT, $('iLoad'));
 };
 $('iLoad').addEventListener('click', toggleLoad);
 $('bLoad').addEventListener('click', toggleLoad);
 document.addEventListener('click', () => {
-    mT.style.display = 'none'; $('mEI').style.display = 'none'; $('mW').style.display = 'none';
+    closeMenus();
     if (ui.supJust) { ui.supJust = false; return; }              // the click that opened the support menu
     removeSupSel();
 });
@@ -268,17 +294,21 @@ function setSel(names) {
     syncTicks();
     if (!ui.busy) updateModel();
 }
+// the tick boxes and the field from sel; the field names the models of the menu, not U
 function syncTicks() {
     tks.forEach((c, n) => { c.checked = sel.includes(n); });
     tkG.forEach(([c, names]) => { c.checked = names.some(n => sel.includes(n)); });
-    const st = !sel.length ? 'none' : sel.length === loadList.length ? 'all' : sel.join() === typList.join() ? 'a to o' : sel.length <= 4 ? sel.join(', ') : `${sel.length} models`;
+    $('tU').checked = sel.some(n => usrList.includes(n));
+    const sm = sel.filter(n => !usrList.includes(n));
+    const st = !sm.length ? 'none' : sm.length === tks.size ? 'all' : typList.every(n => sm.includes(n)) ? [...sm.filter(n => lmList.includes(n)), 'a to o'].join(', ')
+             : sm.length <= 4 ? sm.join(', ') : `${sm.length} models`;
     $('iLoad').value = st;
-    $('iLoad').title = sel.length ? sel.join(', ') : 'No load model ticked: the influence lines alone';
+    $('iLoad').title = sm.length ? sm.join(', ') : 'No load model ticked: the influence lines alone';
 }
 
 // ============================================================ input / model
 function readInput() {
-    fixComma(['iL', 'iEI', 'iXp', 'iW', 'iV', 'iDx']);
+    fixComma(['iL', 'iEI', 'iXp', 'iW', 'iV', 'iDx', 'iUP', 'iUS', 'iUV', 'iUQ', 'iUA']);
     ui.dLset = String(ui.dLset).replace(/,/g, '.');
     const LS = readSpans($('iL').value);
     if (LS.s) $('iL').value = LS.s;                              // L1:dL:Ltot, Ltot on whole spans
@@ -313,17 +343,21 @@ function readInput() {
     inp.BK = $('iBK').value;
     const T0 = BS.vehicleModel('a', inp.BK);
     $('iBK').title = `Bearing class: A/B = ${T0.A / 1e3}/${T0.B / 1e3} kN`;
-    // each box only where it applies; a bad value in a hidden box does not count
-    const onT = sel.some(n => typList.includes(n)), onV = inp.dyn && onT;
-    const onW = sel.includes('LM1') || onT || !!ui.EIopt, onG = sel.some(n => ['j', 'k', 'l'].includes(n));   // the lanes matter; the gap
-    const show = (ids, on) => ids.forEach(id => { $(id).style.display = on ? '' : 'none'; });
-    show(['iBK', 'lBK', 'iDx', 'lDx'], onT); show(['iV', 'lV'], onV); show(['iW', 'bW', 'lW', 'nW'], onW); show(['iGap', 'lGap'], onG);
-    const yW = (onT ? 164 : 112) + 'px';                         // no type vehicle: w under the load model
-    $('iW').style.top = yW; $('bW').style.top = yW; $('lW').style.top = yW;
-    // the lanes: to the left of w on the lowest row, else below the box
+    // every box is shown and checked, whether its value is used or not (version 2)
+    const onTv = sel.some(n => typList.includes(n)), onT = onTv || sel.some(n => usrList.includes(n));   // Phi: type vehicles or U
+    // the special vehicle: axle loads (one value = every axle), spacings (empty or 0: one
+    // axle), speed, q and its distance; its sketch as soon as they are valid, ticked or not
+    const sTxt = $('iUS').value.trim();
+    let uS = sTxt === '' ? [] : parseVec(sTxt), uP = parseVec($('iUP').value);
+    if (uS && uS.length === 1 && uS[0] === 0) uS = [];
+    if (uP && uP.length === 1 && uS && uS.length) uP = new Array(uS.length + 1).fill(uP[0]);
+    const uV = scalar($('iUV').value), uQ = scalar($('iUQ').value), uA = scalar($('iUA').value);
+    const okP = !!uP && uP.every(v => v > 0) && uP.length <= nAxMax;
+    const okS = !!uS && uS.every(v => v > 0) && (!okP || uS.length === uP.length - 1);
+    const okU = uV !== null && uV >= 0 && uV <= uVmax, okQ = uQ !== null && uQ >= 0 && uQ <= uQmax, okA = uA !== null && uA >= 0 && uA <= uAmax;
+    inp.uv = okP && okS && okU && okQ && okA ? { P: uP.map(v => v * 1e3), s: uS, v: uV, q: uQ * 1e3, a: uA } : null;
+    drawU();                                                     // its sketch in the tab Special vehicle
     const nW = $('nW');
-    if (onT) { nW.style.left = ''; nW.style.right = '356px'; nW.style.top = yW; nW.style.textAlign = 'right'; }
-    else { nW.style.right = ''; nW.style.left = '252px'; nW.style.top = '138px'; nW.style.textAlign = 'left'; }
     inp.gapL = Number($('iGap').value);
     const goodW = v => v !== null && v >= wMin && v <= wMax;
     inp.w = scalar($('iW').value);
@@ -332,39 +366,42 @@ function readInput() {
         if (wRnd !== inp.w) $('iW').value = String(wRnd);
         inp.w = wRnd;
     }
-    if (!onW && !goodW(inp.w)) inp.w = Number(def.w);
     if (goodW(inp.w)) {
         const [nLM, wlLM, wrLM] = BS.lanes(inp.w), nTV = Math.min(Math.max(Math.floor(inp.w / 3 + 1e-9), 1), 4);
-        nW.textContent = laneText(nLM, wlLM, wrLM, nTV, sel.includes('LM1') || !!ui.EIopt, onT); nW.style.color = '';
+        nW.textContent = laneText(nLM, wlLM, wrLM, nTV, !onTv || sel.includes('LM1') || !!ui.EIopt, onTv); nW.style.color = '';
         $('iW').title = `Carriageway width, ${wMin} to ${wMax} m: LM1 ${nLM} notional lane${nLM > 1 ? 's' : ''} and a remaining area of ${Number(wrLM.toPrecision(3))} m ` +
             `(EN 1991-2:2024 Table 6.1); type vehicles ${nTV} lane${nTV > 1 ? 's' : ''}, vehicles in ${Math.min(nTV, 2)} (times 1.0${nTV >= 2 ? ' and 0.8' : ''}), ` +
-            `q = 5 kN/m in ${Math.max(nTV - 2, 0)} (TRVINFRA-00331 K264958)`;
+            `q = 5 kN/m in ${Math.max(nTV - 2, 0)} (TRVINFRA-00331 K264958); not the special vehicle (one lane)`;
     } else {
         $('iW').title = `Carriageway width, ${wMin} to ${wMax} m`;
         nW.innerHTML = `<i>w</i> = ${wMin} to ${wMax} m`; nW.style.color = '#b30000';
     }
     inp.v = scalar($('iV').value);
-    if (!onV && !(inp.v !== null && inp.v > 0)) inp.v = Number(def.v);
     inp.dx = $('iDx').value.trim() === '' ? 0 : scalar($('iDx').value);
     if (inp.dx !== null && inp.dx > 0 && inp.dx < 0.1) { inp.dx = 0.1; $('iDx').value = '0.1'; }   // 0 = the shortest spacing only
-    if (!onT && !(inp.dx !== null && inp.dx >= 0)) inp.dx = Number(def.dx);
     // the total length may exceed Lmax by the rounding of the spans, half an element per span
     const Ltol = okL && dL !== null ? L.length * Math.abs(dL) / 2 + 1e-9 : 0;
     let ok = okL && sum(L) >= Lmin && sum(L) <= Lmax + Ltol && goodVec(EI) && (EI.length === 1 || EI.length === L.length)
         && dL !== null && dL > 0 && xv !== null
-        && inp.v !== null && inp.v > 0 && inp.dx !== null && inp.dx >= 0 && goodW(inp.w);
+        && inp.v !== null && inp.v > 0 && inp.dx !== null && inp.dx >= 0 && goodW(inp.w)
+        && okP && okS && okU && okQ && okA;
     let spansOK = true;
     if (ok) { ok = realSpans(); spansOK = ok; }
     // the boxes with an error; Export and Print only from a valid input
-    markBad({ iL: !okL || sum(L) < Lmin || sum(L) > Lmax + Ltol || !spansOK,
-              iEI: !(goodVec(EI) && (!okL || EI.length === 1 || EI.length === L.length)),
-              idL: !(dL !== null && dL > 0), iXp: xv === null, iW: !goodW(inp.w),
-              iV: !(inp.v !== null && inp.v > 0), iDx: !(inp.dx !== null && inp.dx >= 0) });
+    const bad = { iL: !okL || sum(L) < Lmin || sum(L) > Lmax + Ltol || !spansOK,
+                  iEI: !(goodVec(EI) && (!okL || EI.length === 1 || EI.length === L.length)),
+                  idL: !(dL !== null && dL > 0), iXp: xv === null, iW: !goodW(inp.w),
+                  iV: !(inp.v !== null && inp.v > 0), iDx: !(inp.dx !== null && inp.dx >= 0),
+                  iUP: !okP, iUS: !okS, iUV: !okU, iUQ: !okQ, iUA: !okA };
+    markBad(bad);
+    // a tab with an error in red, so that it is seen from the other tabs
+    const tabErr = { tBr: ['iL', 'iEI', 'idL'], tLd: ['iW', 'iV', 'iDx'], tSV: ['iUP', 'iUS', 'iUV', 'iUQ', 'iUA'] };
+    document.querySelectorAll('#iTabs .tab').forEach(t => t.classList.toggle('err', tabErr[t.dataset.tab].some(id => bad[id])));
     for (const id of ['sExp', 'sRep']) $(id).classList.toggle('off', !ok);
     if (ok) {
         if (xpAuto) { xv = inp.L[0] / 2; $('iXp').value = gfmt(xv); }
         xp = Math.min(Math.max(xv, 0), sum(inp.L));
-        $('tPhi').disabled = !onT;                               // Phi: only for the type vehicles
+        $('tPhi').disabled = !onT;                               // Phi: only for the type vehicles and U
     } else setMsg('input error', RED);
     inputOK = !!ok;
     return inputOK;
@@ -405,8 +442,8 @@ function realSpans() {
 }
 // no model: after an input error, or a cancelled or failed EI from the limit
 function clearResults() {
-    ILa = null; IL = null; LE = null; allN = []; allR = []; allS = new Map(); sig = ''; sendKey = null;
-    clearPlots(); $('dynT').innerHTML = ''; setProg(null);
+    ILa = null; IL = null; LE = null; allN = []; allR = []; allS = new Map(); sig = ''; sendKey = null; EQ = null;
+    clearPlots(); $('dynT').innerHTML = ''; setProg(null); drawTables();
 }
 // the number of elements in the status text, before a run; above 1000 in red
 function showElements() {
@@ -441,11 +478,15 @@ async function updateModel() {
     // a new model: new analysis; otherwise only the section has changed
     const s = [inp.dL, inp.BK, inp.dx, inp.w, inp.gapL, inp.dyn, inp.v, inp.L.join(' '), inp.EI.join(' '), sup.join('')].join('|');
     const isNew = s !== sig;
-    if (isNew) { sig = s; sectionGrid(); allS = new Map(); ILa = null; sendKey = null; setProg(null); }
+    if (isNew) { sig = s; sectionGrid(); allS = new Map(); ILa = null; sendKey = null; setProg(null); EQ = null; }
+    // a new special vehicle: its load effects and the A/B table again
+    const us = inp.uv ? JSON.stringify(inp.uv) : '';
+    if (us !== uSig) { uSig = us; EQ = null; allS.delete('U'); }
     setSection(null);
     plotBeam();
     if ($('msg').style.color === 'rgb(179, 0, 0)') setMsg('');
-    if (isNew || sel.join() !== allN.join()) return analyse(isNew).then(r => { afterMsg(); return r; });
+    const needEq = sel.includes('U') && !EQ;
+    if (isNew || sel.join() !== allN.join() || !sel.every(n => allS.has(n)) || needEq) return analyse(isNew).then(r => { afterMsg(); return r; });
     updatePlots();
     afterMsg();
     return true;
@@ -572,7 +613,7 @@ function ilAt(j) {
     const o = pick(Object.assign({}, ILa), ILa);
     return o;
 }
-const leOpt = () => ({ dyn: inp.dyn, v: inp.v, BK: inp.BK, dx: inp.dx, w: inp.w, gapL: inp.gapL });
+const leOpt = () => ({ dyn: inp.dyn, v: inp.v, BK: inp.BK, dx: inp.dx, w: inp.w, gapL: inp.gapL, uv: inp.uv });
 
 // ---- the worker pool: one load model per job; the influence lines once per bridge
 const nWorkers = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 2) - 1));   // more gain little, and each gets a copy of the lines
@@ -636,9 +677,18 @@ async function calcEnv(prog) {
         if (par && pool) stopped = await runPool(nw, ILe, show);
         else stopped = await runSerial(nw, ILe, show);
     }
+    // the equivalent A/B of the special vehicle, at the sections of the envelopes, with the
+    // load effect of U just calculated (in the page; a fraction of a second)
+    if (!stopped && sel.includes('U') && !EQ) {
+        setMsg('U: equivalent A/B'); await nextFrame();
+        if (ui.stopReq) stopped = true;
+        else EQ = BS.equivAB(ilAt(mdl.env), leOpt(), allS.get('U'));
+        if (stopped) allS.delete('U');
+    }
     if (stopped) { sel = sel.filter(n => allS.has(n)); syncTicks(); }
     allN = sel.slice(); allR = sel.map(n => allS.get(n));
     LE = mergeSel(allN, allR);
+    drawTables();
     return stopped;
 }
 // the load effects of the load models as one: the envelopes over them, and each peak with the
@@ -689,7 +739,7 @@ async function analyse(isNew) {
         setHead();
         msgDone(stopped, t0);
     } catch (e) {
-        ILa = null; LE = null; allN = []; allR = [];
+        ILa = null; LE = null; allN = []; allR = []; EQ = null; drawTables();
         clearPlots(); $('dynT').innerHTML = '';
         setMsg(e && e.message ? e.message : 'error', RED);
         console.error(e);
@@ -711,12 +761,12 @@ async function onRun() {
     const t0 = performance.now();
     showElements();
     try {
-        const sel0 = sel.slice(), S0 = allS;
-        allS = new Map();
+        const sel0 = sel.slice(), S0 = allS, EQ0 = EQ;
+        allS = new Map(); EQ = null;
         setProg(0);
         const stopped = await calcEnv(true);
         if (stopped) {                                           // as before the Run
-            sel = sel0; allS = S0;
+            sel = sel0; allS = S0; EQ = EQ0;
             syncTicks();
             await calcEnv(false);
         }
@@ -726,7 +776,7 @@ async function onRun() {
     } catch (e) { setProg(null); setMsg(e && e.message ? e.message : 'error', RED); console.error(e); }
     progEnd();
 }
-function onReset() { mT.style.display = 'none'; $('mEI').style.display = 'none'; $('mW').style.display = 'none'; setDefaults(); updateModel(); }
+function onReset() { closeMenus(); setDefaults(); updateModel(); }
 
 // the dynamic allowance and the determining length, above the model; one value for all
 // type vehicles
@@ -734,10 +784,14 @@ function dynText() {
     if (!LE || !inp.dyn) return '';
     const nL = allN.filter(n => lmList.includes(n));             // LM1, LM2 ticked
     if (nL.length === allN.length) return `${nL.join(', ')}: dynamic amplification included in the load values, $\\Phi$ = 1`;
-    const s = dynOne(allR[allN.findIndex(n => !lmList.includes(n))]);
+    let s = dynOne(allR[allN.findIndex(n => !lmList.includes(n))]);   // a type vehicle, or U alone
+    const iU = allN.indexOf('U');
+    if (iU >= 0 && allN.some(n => typList.includes(n))) s += `, U: ${allR[iU].phi.toFixed(2)}`;
     return nL.length ? `${s}, ${nL.join(', ')}: 1` : s;
 }
-const dynOne = L => `$\\Phi$ = ${L.phi.toFixed(2)}, $D = (180 + 8(v - 10))/(20 + L)$ = ${L.D.toFixed(1)} %, $L$ = ${L.Lphi.toFixed(1)} m`;
+const dynOne = L => (L.type === 'U'                              // heavy transport, (17-1)
+    ? `$\\Phi$ = ${L.phi.toFixed(2)}, $D = (180 + 8(v_\\mathrm{U} - 10))/(20 + L)$ = ${L.D.toFixed(1)} %, $L$ = ${L.Lphi.toFixed(1)} m`
+    : `$\\Phi$ = ${L.phi.toFixed(2)}, $D = (180 + 8(v - 10))/(20 + L)$ = ${L.D.toFixed(1)} %, $L$ = ${L.Lphi.toFixed(1)} m`);
 
 // units: symbol, unit and scale of a peak, the same of the envelope plots, influence line
 const UNIT = {
@@ -841,7 +895,7 @@ function supMenu(bi) {
     for (const t of ['pinned', 'clamped']) { const o = document.createElement('option'); o.textContent = t; s.appendChild(o); }
     s.value = sup[bi] ? 'clamped' : 'pinned';
     s.style.left = (10 + modelMap.X(mdl.xs[bi]) - 32) + 'px';
-    s.style.top = (240 + modelMap.Y(0) + 8) + 'px';
+    s.style.top = (267 + modelMap.Y(0) + 8) + 'px';
     s.addEventListener('click', e => e.stopPropagation());
     s.addEventListener('mousedown', e => e.stopPropagation());
     s.addEventListener('change', () => { sup[bi] = s.value === 'clamped'; removeSupSel(); updateModel(); });
@@ -1107,8 +1161,17 @@ async function onExport() {
             ['EI from', eiSource(false), '-'],
             ['Element size dL', mdl.dL, 'm'],
             ['Clamped supports', sup.map((c, i) => (c ? i + 1 : 0)).filter(Boolean).join(' '), '-']];
-        const anyT = allN.some(n => typList.includes(n));
+        const anyT = allN.some(n => typList.includes(n) || usrList.includes(n));   // type vehicles or U
         if (anyT || allN.includes('LM1') || ui.EIopt) I0.push(['Carriageway width w', inp.w, 'm']);
+        if (allN.includes('U')) {
+            const u = inp.uv;
+            I0.push(['Special vehicle U: axle loads', u.P.map(v => gfmt(v / 1e3)).join(' '), 'kN'],
+                ['Special vehicle U: axle spacings', u.s.map(gfmt).join(' '), 'm'],
+                ['Special vehicle U: speed in formula (17-1)', u.v, 'km/h'],
+                ['Special vehicle U: q in front of or behind it, where unfavourable (K224267: 5 kN/m), 0 = none', u.q / 1e3, 'kN/m'],
+                ['Special vehicle U: free distance from the outer axles to q (K224267: 2.5 m)', u.a, 'm'],
+                ['Special vehicle U: one lane', '', '-']);
+        }
         if (anyT) {
             const T0 = BS.vehicleModel('a', inp.BK, null, inp.w);
             I0.push(['Bearing class', inp.BK, '-'], ['Type vehicle value A', T0.A / 1e3, 'kN'], ['Type vehicle value B', T0.B / 1e3, 'kN'],
@@ -1154,9 +1217,26 @@ async function onExport() {
             env.push(hr);
             ivs.forEach(i => { const r = [Lr.supX[i]]; allR.forEach(L => r.push(round(L.RF[0][i] / 1e3, 0), round(L.RF[1][i] / 1e3, 0))); env.push(r); });
         }
-        const blob = XLSX.write([{ name: 'Results', rows: res }, { name: 'InfluenceLines', rows: il }, { name: 'Envelopes', rows: env }]);
+        const sheets = [{ name: 'Results', rows: res }, { name: 'InfluenceLines', rows: il }, { name: 'Envelopes', rows: env }];
+        if (allN.includes('U') && EQ) sheets.push({ name: 'EquivalentAB', rows: eqRows() });
+        const blob = XLSX.write(sheets);
         setMsg(await writeFile(f, blob) ? 'saved' : `could not write ${f.name}, downloaded instead`);
     } catch (e) { setMsg('export failed', RED); console.error(e); }
+}
+
+// the sheet EquivalentAB: the table, then the value each vehicle needs at each critical section
+// of U (A for a, B for b to o)
+function eqRows() {
+    const Q = EQ, T0 = BS.vehicleModel('a', inp.BK), fin = v => (isFinite(v) ? v : '-');
+    const C = [['Equivalent A/B of the special vehicle U (TRVINFRA-00331 K164852): per type vehicle the smallest A (a) or B (b to o) at which it gives at least the load effect of U, at the critical sections of U'],
+        [`A and B converted as ${inp.BK}, A/B = ${T0.A / 1e3}/${T0.B / 1e3} kN; type vehicles and U in one lane`],
+        [`Phi of U ${(1 + Q.Du / 100).toFixed(3)} (17-1, v_U = ${gfmt(Q.vU)} km/h), of a to o ${(1 + Q.Dt / 100).toFixed(3)} (8-1, v = ${gfmt(Q.v)} km/h), L = ${Q.Lphi.toFixed(2)} m`],
+        [], ['Type vehicle', 'A (kN)', 'B (kN)', 'Governing effect', 'x (m)', 'Lowest']];
+    Q.names.forEach((n, k) => C.push([n, fin(round(Q.A[k] / 1e3, 1)), fin(round(Q.B[k] / 1e3, 1)), Q.gov[k] || '-', fin(Q.x[k]), k === Q.low ? 'lowest' : '']));
+    C.push([], ['Critical sections of U: its effect and the value each vehicle needs there (A for a, B for b to o, kN)'],
+        ['Effect', 'x (m)', 'U (kNm or kN)', ...Q.names]);
+    Q.crit.eff.forEach((e, i) => C.push([e, Q.crit.x[i], round(Q.crit.Eu[i] / 1e3, 1), ...Q.crit.X[i].map(v => fin(round(v / 1e3, 1)))]));
+    return C;
 }
 
 // where EI comes from: typed, or the deflection limit; for Export (tex = false) and the report
@@ -1186,8 +1266,7 @@ function printHTML(title, body) {
       caption { caption-side: top; padding-bottom: 4pt; }
       th, td { padding: 1pt 7pt; text-align: left; font-weight: normal; }
       td.r, th.r { text-align: right; } td.c, th.c { text-align: center; }
-      tr.gr { border-top: 0.8pt solid #000; } tr.gr td { padding-top: 3pt; font-weight: bold; }
-      table.long td { padding-top: 0.5pt; padding-bottom: 0.5pt; line-height: 1.2; }
+      tr.gr { border-top: 0.8pt solid #000; } tr.gr td { padding-top: 3pt; font-weight: bold; }      table.long td { padding-top: 0.5pt; padding-bottom: 0.5pt; line-height: 1.2; }
       thead tr { border-top: 0.8pt solid #000; border-bottom: 0.8pt solid #000; }
       tbody tr:last-child { border-bottom: 0.8pt solid #000; }
       figure { margin: 4pt 0 6pt; text-align: center; break-inside: avoid; }
@@ -1219,7 +1298,9 @@ class ReportDoc {
     ul(items) { this.b += `<ul>${items.map(s => `<li>${PL.texHTML(s)}</li>`).join('')}</ul>`; }
     // a row given as a string: the title of a group, across the table
     table(cap, head, rows, al) {
-        const cell = (t, c, i) => `<${t} class="${al[i]}">${PL.texHTML(String(c))}</${t}>`;
+        // a cell {t, b}: bold where b (the lowest of U)
+        const cell = (t, c, i) => (c && typeof c === 'object' ? `<${t} class="${al[i]}">${c.b ? '<b>' : ''}${PL.texHTML(String(c.t))}${c.b ? '</b>' : ''}</${t}>`
+                                                              : `<${t} class="${al[i]}">${PL.texHTML(String(c))}</${t}>`);
         this.b += `<table${rows.length > 25 ? ' class="long"' : ''}><caption>Table ${++this.nt}:&ensp;${PL.texHTML(cap)}</caption>` +
                   `<thead><tr>${head.map((c, i) => cell('th', c, i)).join('')}</tr></thead>` +
                   `<tbody>${rows.map(r => (typeof r === 'string' ? `<tr class="gr"><td colspan="${head.length}">${PL.texHTML(r)}</td></tr>` : `<tr>${r.map((c, i) => cell('td', c, i)).join('')}</tr>`)).join('')}</tbody></table>`;
@@ -1266,10 +1347,9 @@ function critSvg(L1) {
 }
 // the load model: axle loads as arrows with their value (kN), q as bands, a chain of dimensions
 // below (m), the free distance marked >=.  A long free distance (j, k, l) is drawn shorter, so
-// that the axles have room.
-function vehicleSvg(name) {
-    const hr = 150, svg = newSvg(700, hr), b = { x: 20, y: 2, w: 660, h: hr - 4 };
-    const T = BS.vehicleModel(name, inp.BK, inp.gapL, inp.w);
+// that the axles have room.  On svg in the box b (px), dimension line at yDim (the arrows are 1
+// high), text of size fs (px).
+function drawVehicle(svg, T, b, yDim, fs) {
     const xa = T.x.slice(), Pa = T.P.map(v => v / 1e3), sg = T.qseg.map(s => s.slice());
     let ge = null;
     if (T.g.length === 2) {
@@ -1287,10 +1367,11 @@ function vehicleSvg(name) {
     if (!sg.length) { a -= 1; c += 1; }
     a = Math.min(a, c - 10);                                     // a single axle not over the whole width
     const ext = 2.5, xl = [a - (sg.some(s => !isFinite(s[0])) ? ext : 0), c + (sg.some(s => !isFinite(s[1])) ? ext : 0)];
-    const wd = xl[1] - xl[0], X0 = xl[0] - 0.01 * wd, X1 = xl[1] + 0.01 * wd, dx = (X1 - X0) / b.w, Ylo = -1.15, Yhi = 1.75, dy = (Yhi - Ylo) / b.h;
+    const wd = xl[1] - xl[0], X0 = xl[0] - 0.01 * wd, X1 = xl[1] + 0.01 * wd, dx = (X1 - X0) / b.w;
+    const Ylo = Math.min(-1.15, yDim - 0.55), Yhi = 1.75, dy = (Yhi - Ylo) / b.h;
     const X = x => b.x + (x - X0) / (X1 - X0) * b.w, Y = y => b.y + b.h - (y - Ylo) / (Yhi - Ylo) * b.h;
     const line = (x1, y1, x2, y2, col, w) => PL.el('line', { x1: X(x1), y1: Y(y1), x2: X(x2), y2: Y(y2), stroke: col, 'stroke-width': w }, svg);
-    const txt = (s, x, y, base) => PL.text(svg, s, X(x), Y(y), { size: 12, anchor: 'middle', baseline: base || 'text-after-edge' });
+    const txt = (s, x, y, base) => PL.text(svg, s, X(x), Y(y), { size: fs, anchor: 'middle', baseline: base || 'text-after-edge' });
     line(xl[0], 0, xl[1], 0, '#808080', 0.5);
     const hq = 0.3;
     sg.forEach(s => {
@@ -1307,13 +1388,13 @@ function vehicleSvg(name) {
         const aL = Pa[i] / Pm;
         line(v, aL, v, 0, co[1], 0.8);
         PL.el('polygon', { points: `${X(v)},${Y(0)} ${X(v) - 2},${Y(0) - 5} ${X(v) + 2},${Y(0) - 5}`, fill: co[1] }, svg);
-        txt(Pa[i].toFixed(0), v, aL + 2 * dy);
+        txt(gfmt(Number(Pa[i].toFixed(0))), v, aL + 2 * dy);
     });
     // dimension lines; the free distance with its value in the code; q in it: the part between
     // the two 2.5 m; of two short stretches in a row the second has its number below the line
     let gv = T.dmin;
     if (ge && T.qf === 2 && T.dmin > 2 * T.qm) { ge = [ge[0] + T.qm, ge[1] - T.qm]; gv = T.dmin - 2 * T.qm; }
-    const pos = [...new Set(pts.map(v => Number(v.toFixed(3))))].sort((p, r) => p - r), y = -0.42;
+    const pos = [...new Set(pts.map(v => Number(v.toFixed(3))))].sort((p, r) => p - r), y = yDim;
     if (pos.length >= 2) {
         line(pos[0], y, pos[pos.length - 1], y, '#000', 0.4);
         pos.forEach(p => {
@@ -1329,7 +1410,73 @@ function vehicleSvg(name) {
             else txt(st, (pos[i] + pos[i + 1]) / 2, y + dy);
         }
     }
+}
+// the load model of the report; U with its q in front of or behind it, one lane
+function vehicleSvg(name) {
+    const hr = 150, svg = newSvg(700, hr);
+    const T = name === 'U' ? BS.vehicleModel('U', inp.BK, inp.gapL, 3, false, inp.uv) : BS.vehicleModel(name, inp.BK, inp.gapL, inp.w);
+    drawVehicle(svg, T, { x: 20, y: 2, w: 660, h: hr - 4 }, name === 'U' ? -0.8 : -0.42, 12);
     return svg;
+}
+// the sketch of the special vehicle in its tab, from its valid axle loads and spacings, with q
+// in front of or behind it; empty while the input is not valid
+function drawU() {
+    const svg = $('uSk');
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    if (!inp.uv) return;
+    drawVehicle(svg, BS.vehicleModel('U', inp.BK, 45, 3, false, inp.uv), { x: 0, y: 0, w: 470, h: 56 }, -0.8, 10.5);   // the dimensions clear of q
+}
+
+// ============================================================ result tables
+// the two tables, Result table and Load effect
+function drawTables() { drawPeak(); drawEq(); }
+// Result table: the peak values over the bridge per ticked load model, as the table of peak
+// values in the report; the largest of each column in bold (M_min: the largest hogging
+// moment), several where they tie
+function drawPeak() {
+    const el = $('pkT');
+    if (!allR.length) { el.innerHTML = '<div class="hint">No load model ticked: no peak values</div>'; return; }
+    const V = allR.map(L => [Math.round(L.Mmax / 1e3), Math.round(-L.Mmin / 1e3), Math.round(Math.abs(L.Vmax) / 1e3),
+                             Math.round(Math.abs(L.dmax) * 1e4) / 10, Math.round(Math.abs(L.rmax) * 1e4) / 10, Math.round(L.RFmax / 1e3)]);
+    const mx = V[0].map((_, c) => Math.max(...V.map(r => r[c])));
+    const hd = ['Load model', '$\\Phi$<br>(-)', '$M_\\mathrm{max}$<br>(kNm)', '$M_\\mathrm{min}$<br>(kNm)', '$V_\\mathrm{max}$<br>(kN)',
+                '$d_\\mathrm{max}$<br>(mm)', '$\\phi_\\mathrm{max}$<br>(mrad)', '$R_\\mathrm{max}$<br>(kN)'];
+    const tex = s => s.split('<br>').map(PL.texHTML).join('<br>');
+    let h = '<div>Peak values over the bridge per load model</div><table><thead><tr>' + hd.map((s, c) => `<th style="width:${c ? 50 : 96}px">${tex(s)}</th>`).join('') + '</tr></thead><tbody>';
+    allR.forEach((L, k) => {
+        const cell = (c, s) => (V[k][c] === mx[c] ? `<b>${s}</b>` : s);
+        const v = [V[k][0].toFixed(0), (V[k][1] ? '−' : '') + V[k][1].toFixed(0), V[k][2].toFixed(0), V[k][3].toFixed(1), V[k][4].toFixed(1), V[k][5].toFixed(0)];
+        h += `<tr><td>${allN[k]}</td><td>${L.phi.toFixed(2)}</td>${v.map((s, c) => `<td>${cell(c, s)}</td>`).join('')}</tr>`;
+    });
+    h += '</tbody></table>';
+    h += `<div class="note">${PL.texHTML('Largest of each column in bold; $\\Phi$ on the axle loads, not on $q$, also on $d$ and $\\phi$')}</div>`;
+    el.innerHTML = h;
+}
+const fmtAB = v => (isFinite(v) ? (v / 1e3).toFixed(0) : '–');
+const effTex = g => (g ? `$${g.replace(/(max|min)$/, '').replace('RF', 'R')}_\\mathrm{${g.slice(-3)}}$` : '');
+const xTex = x => (isFinite(x) ? x.toFixed(1) : '');
+// Load effect: the table of the equivalent A/B, per type vehicle the A/B at which it covers U at
+// its critical sections, the lowest shaded and in bold
+function drawEq() {
+    const el = $('eqT');
+    if (!sel.includes('U') || !EQ) {
+        el.innerHTML = `<div class="hint">${PL.texHTML('Tick the special vehicle U in the tab Special vehicle: its equivalent $A/B$ of the type vehicles')}</div>`;
+        return;
+    }
+    const Q = EQ, T0 = BS.vehicleModel('a', inp.BK);
+    let h = Q.dyn ? `<div>${PL.texHTML(`U: $\\Phi$ = ${(1 + Q.Du / 100).toFixed(2)}, (17-1), $v_\\mathrm{U}$ = ${gfmt(Q.vU)} km/h`)}</div>` +
+                    `<div>${PL.texHTML(`a to o: $\\Phi$ = ${(1 + Q.Dt / 100).toFixed(2)}, (8-1), $v$ = ${gfmt(Q.v)} km/h`)}</div>`
+                  : '<div>No dynamic allowance</div>';
+    h += `<div>${PL.texHTML(`$A$ to $B$ as ${inp.BK}, ${T0.A / 1e3}/${T0.B / 1e3}; one lane`)}</div>`;
+    h += '<table><thead><tr>' + ['', '$A$ (kN)', '$B$ (kN)', 'Effect', '$x$ (m)'].map((s, c) => `<th style="width:${[40, 64, 64, 56, 64][c]}px${c === 3 ? '; text-align:left; padding-left:20px' : ''}">${PL.texHTML(s)}</th>`).join('') + '</tr></thead><tbody>';
+    Q.names.forEach((n, k) => {
+        const lo = k === Q.low, b = s => (lo ? `<b>${s}</b>` : s);
+        h += `<tr${lo ? ' class="low"' : ''}><td>${b(n)}</td><td>${b(fmtAB(Q.A[k]))}</td><td>${b(fmtAB(Q.B[k]))}</td>` +
+             `<td class="l" style="padding-left:20px">${PL.texHTML(effTex(Q.gov[k]))}</td><td>${b(xTex(Q.x[k]))}</td></tr>`;
+    });
+    h += '</tbody></table>';
+    h += '<div class="note">Per vehicle the value at which it covers U at the critical sections of U; lowest in bold</div>';
+    el.innerHTML = h;
 }
 async function onReport() {
     if (!ILa || !readInput()) return;                            // not with an invalid input
@@ -1360,7 +1507,7 @@ async function buildReport(full) {
     const D = new ReportDoc();
     D.h1('Road Bridge Static Load Effects, 2D');
     D.h2('Basis');
-    const anyT = allN.some(n => typList.includes(n));
+    const anyT = allN.some(n => typList.includes(n)), anyU = allN.includes('U') && !!EQ;
     const T0 = BS.vehicleModel('a', inp.BK, null, inp.w);
     let lt = 'in one load lane';
     if (T0.lanes > 1) {
@@ -1375,6 +1522,12 @@ async function buildReport(full) {
                       inp.dyn ? 'Dynamic allowance $D$, formula (8-1), on the axle loads only, not on $q$ (K163750), also on displacement and rotation (load combination B:c, K164471). Determining length $L$ from Bilaga 2, row 1a, 1b. No reduction for covering and fill (K223619).' : 'No dynamic allowance.'] : []),
           ...(allN.includes('LM1') ? [`Load Model 1 of EN 1991-2:2024 (6.3.2), for the beam as a whole: tandem systems and UDL of Table 6.2 on the ${n1} notional lane${n1 > 1 ? 's' : ''} (${num(wl)} m wide) and the remaining area (${num(wr)} m) of a carriageway ${num(inp.w)} m wide (Table 6.1), all tandems at the same place, no axle left out, but one may stand beyond a bridge end; UDL on the unfavourable parts of the bridge. Dynamic amplification included, $\\Phi$ = 1. Adjustment factors of TSFS 2018:57 Table 11.1: $\\alpha_{Q1} = \\alpha_{Q2}$ = 0.9, $\\alpha_{Q3}$ = 0, $\\alpha_{q1}$ = 0.8, $\\alpha_{qi} = \\alpha_{qr}$ = 1.`] : []),
           ...(allN.includes('LM2') ? ['Load Model 2 of EN 1991-2:2024 (6.3.3): one axle $\\beta_Q$ × 400 kN, $\\beta_Q = \\alpha_{Q1}$ = 0.9, so 360 kN, at any place. Dynamic amplification included, $\\Phi$ = 1; no additional factor near expansion joints.'] : []),
+          ...(anyU ? [`Special vehicle U, a heavy transport (TRVINFRA-00331 chapter 17), in one load lane, ${inp.uv.q > 0
+                          ? `with $q_\\mathrm{U}$ = ${num(inp.uv.q / 1e3)} kN/m in front of or behind it, ${num(inp.uv.a)} m or more from its outer axles, where it is unfavourable (K224267: 5 kN/m, 2.5 m)`
+                          : 'without a distributed load (K224267: 5 kN/m in front of or behind it)'}; the parallel lanes of K224268 are not included. ` +
+                      'Dynamic allowance of the transport by formula (17-1), $D = (180 + 8(v_\\mathrm{U} - 10))/(20 + L)$, 0 for $v_\\mathrm{U}$ ≤ 10 km/h, on its axle loads only (version 3.0 prints 80$(v_\\mathrm{U} - 10)$, a misprint: 8 in TDOK 2013:0267 v1–v7 and TRVINFRA-00331 v1.0, v2.0, as in (8-1)).',
+                      'Equivalent $A/B$ of U (individual load effect calculation, K164852): for each type vehicle a–o, in one load lane with its $q$ and $D$ by (8-1), the smallest $A$ (vehicle a) or $B$ (b–o) at which it gives at least the load effect of U at the critical sections of U: ' +
+                      `the largest sagging and hogging moment and the largest positive and negative shear force in each span, and every vertical support reaction. $A$ and $B$ converted with $A/B$ of ${inp.BK}.`] : []),
           ...(ui.EIopt ? [eiSource(true)] : [])]);
 
     const stx = clamped.length ? `support${clamped.length > 1 ? 's' : ''} ${clamped.join(', ')} clamped, the others pinned` : 'all supports pinned';
@@ -1388,15 +1541,24 @@ async function buildReport(full) {
     const rows = [['Spans, $L$', inp.L.map(gfmt).join(' + '), 'm'], [`Flexural rigidity, $EI$${ui.EIopt ? ', from the deflection limit' : ''}`, inp.EI.map(sci).join(', '), 'Nm$^2$'],
                   ['Element length, d$L$', num(mdl.dL), 'm']];
     if (anyT || allN.includes('LM1') || ui.EIopt) rows.push(['Carriageway width, $w$', num(inp.w), 'm']);
-    if (anyT) {
+    if (anyT || anyU) {
         rows.push(['Bearing class', inp.BK, '–'], ['Type vehicle values, $A/B$', `${T0.A / 1e3}/${T0.B / 1e3}`, 'kN'], ['Increment of free axle spacings, $\\Delta x$', num(inp.dx), 'm']);
     }
     if (allN.includes('LM1')) rows.push(['Notional lanes, LM1', String(n1), '–']);
-    if (inp.dyn && anyT) rows.push(['Speed in formula (8-1), $v$', gfmt(inp.v), 'km/h']);
+    if (inp.dyn && (anyT || anyU)) rows.push(['Speed in formula (8-1), $v$', gfmt(inp.v), 'km/h']);
+    if (anyU) {
+        const u = inp.uv;
+        rows.push(['Special vehicle U, axle loads', u.P.map(v => gfmt(v / 1e3)).join(' '), 'kN']);
+        if (u.s.length) rows.push(['Special vehicle U, axle spacings', u.s.map(gfmt).join(' '), 'm']);
+        if (inp.dyn) rows.push(['Speed of U in formula (17-1), $v_\\mathrm{U}$', gfmt(u.v), 'km/h']);
+        rows.push(['Distributed load of U, $q_\\mathrm{U}$', num(u.q / 1e3), 'kN/m']);
+        if (u.q > 0) rows.push(['Free distance from its outer axles to $q$, $a_\\mathrm{U}$', num(u.a), 'm']);
+    }
     D.h2('Input');
     D.table('Bridge and traffic load.', ['', 'Value', 'Unit'], rows, ['', 'r', '']);
 
-    D.h2(anyT ? `Results, ${inp.BK}` : 'Results', { newPage: true });   // LM1 alone has no bearing class
+    D.h2(anyT || anyU ? `Results, ${inp.BK}` : 'Results', { newPage: true });   // LM1 alone has no bearing class
+    const uPage = anyU && multi && full;                         // full report with U: its A/B on a page of its own, U first
     const vt = (() => {
         if (!sel.length) return `influence lines at $x$ = ${num(xp)} m`;
         const tr = sel[0];
@@ -1404,7 +1566,8 @@ async function buildReport(full) {
         if (showMode() === 'Critical') return `influence lines and governing arrangement of load model ${tr} at the critical sections`;
         return `influence lines and governing arrangement of load model ${tr} at $x$ = ${num(xp)} m`;
     })();
-    if (multi) D.p(`Peak values over the bridge per load model in table ${D.nt + 1}, ${full ? 'each load model on the following pages' : 'influence lines at the critical sections on the next page'}.`);
+    if (uPage) D.p(`Peak values over the bridge per load model in table ${D.nt + 1}, the equivalent $A/B$ of the special vehicle U on the next page, then each load model on a page of its own, U first.`);
+    else if (multi) D.p(`Peak values over the bridge per load model in table ${D.nt + 1}, ${full ? 'each load model on the following pages' : 'influence lines at the critical sections on the next page'}.`);
     else if (!allR.length) D.p(`No load model is ticked: ${vt} in figure ${D.nf + 1}.`);
     else D.p(`Peak values over the bridge per load model in table ${D.nt + 1}, ${vt} in figure ${D.nf + 1}.`);
     if (allR.length) {
@@ -1413,17 +1576,29 @@ async function buildReport(full) {
             allR.map((L, k) => [allN[k], L.phi.toFixed(2), (L.Mmax / 1e3).toFixed(0), neg(L.Mmin / 1e3), (Math.abs(L.Vmax) / 1e3).toFixed(0), (Math.abs(L.dmax) * 1e3).toFixed(1), (Math.abs(L.rmax) * 1e3).toFixed(1), (L.RFmax / 1e3).toFixed(0)]),
             ['', 'r', 'r', 'r', 'r', 'r', 'r', 'r']);
     }
+    if (anyU) {                                                  // the equivalent A/B, the lowest in bold
+        const Q = EQ, b = (t, k) => ({ t, b: k === Q.low });
+        if (uPage) D.h2('Equivalent $A/B$ of the special vehicle U', { newPage: true });
+        D.p(`Equivalent $A/B$ of the special vehicle U in table ${D.nt + 1}: the type vehicle that covers U with the lowest values is ${Q.names[Q.low]}, ` +
+            `$A/B$ = ${fmtAB(Q.A[Q.low])}/${fmtAB(Q.B[Q.low])} kN. $\\Phi$ = ${(1 + Q.Du / 100).toFixed(2)} for U, ${(1 + Q.Dt / 100).toFixed(2)} for the type vehicles.`);
+        D.table(`Equivalent $A/B$ of U, ${inp.BK}.`, ['Type vehicle', '$A$ (kN)', '$B$ (kN)', 'Governing', '$x$ (m)'],
+            Q.names.map((n, k) => [b(n, k), b(fmtAB(Q.A[k]), k), b(fmtAB(Q.B[k]), k), effTex(Q.gov[k]), b(xTex(Q.x[k]), k)]), ['', 'r', 'r', '', 'r']);
+    }
     if (multi && !full) {
         D.h2('Critical sections', { newPage: true });
         D.figure(critSvg(LE), 'Influence lines and governing load model at the critical sections.');
     } else if (multi) {
-        for (let k = 0; k < allR.length; k++) {
-            setProg(k / allR.length); setMsg(`printing ${allN[k]}: ${k + 1}/${allR.length}`);
+        // one page per load model, the special vehicle first
+        const ord = [...allN.keys()].sort((a, c) => (allN[c] === 'U') - (allN[a] === 'U'));
+        for (let i = 0; i < ord.length; i++) {
+            const k = ord[i];
+            setProg(i / allR.length); setMsg(`printing ${allN[k]}: ${i + 1}/${allR.length}`);
             await nextFrame();
             if (ui.stopReq) return null;
             const L1 = allR[k], t = `Load model ${allN[k]} (${groupOf(allN[k])})`;
             D.h2(t, { newPage: true });
-            D.figure(vehicleSvg(allN[k]), `Load model, axle loads in kN${allN[k].startsWith('LM') ? '' : ' without $D$'}, dimensions in m.`);
+            const cD = (allN[k].startsWith('LM') ? '' : ' without $D$') + (allN[k] === 'U' && inp.uv.q > 0 ? ', $q$ in front of or behind it' : '');
+            D.figure(vehicleSvg(allN[k]), `Load model, axle loads in kN${cD}, dimensions in m.`);
             let fx;
             if (allN[k] === 'LM1') fx = `Dynamic amplification included in the load values, $\\Phi$ = 1. ${L1.T.lanes} notional lane${L1.T.lanes > 1 ? 's' : ''} and the remaining area, all lanes together in the figure.`;
             else if (allN[k] === 'LM2') fx = 'Dynamic amplification included in the load value, $\\Phi$ = 1.';
@@ -1453,7 +1628,7 @@ async function buildReport(full) {
 }
 
 // ============================================================ start
-window.__beamstat = { get state() { return { inp, mdl, sel, allN, allR, LE, IL, ILa, xp, jx, busy: ui.busy, stopOn: ui.stopOn, nWorkers, inputOK, poolOn: !!pool }; }, onCancel };
+window.__beamstat = { get state() { return { inp, mdl, sel, allN, allR, LE, IL, ILa, xp, jx, EQ, busy: ui.busy, stopOn: ui.stopOn, nWorkers, inputOK, poolOn: !!pool }; }, onCancel };
 setDefaults();
 readInput();
 

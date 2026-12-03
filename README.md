@@ -2,11 +2,13 @@
 
 Web version of `Main_gui.m` and `BeamStat2D.m` in BeamStat_road: influence lines of a multi-span
 2D Bernoulli-Euler beam, and the load effects of the type vehicles of TRVINFRA-00331 Bilaga 1 and
-Load Models 1 and 2 of EN 1991-2:2024. Plain JavaScript, no libraries and no build step.
+Load Models 1 and 2 of EN 1991-2:2024, and (version 2) a special vehicle U, a heavy transport of
+TRVINFRA-00331 chapter 17, with its equivalent A/B per type vehicle. Plain JavaScript, no libraries
+and no build step.
 
 | File | Content |
 |---|---|
-| `index.html` | layout, as the MATLAB figure, 560 x 894 px |
+| `index.html` | layout, as the MATLAB figure (`matlab/ver2`), 560 x 946 px: input and results in tabs |
 | `app.js` | GUI: input, load model tick boxes, plots, Run/Cancel, Reset, Export, Print |
 | `beamstat2d.js` | solver, port of BeamStat2D.m |
 | `solver.worker.js` | Web Worker, one load model per job, or the influence lines |
@@ -23,6 +25,15 @@ Print opens the browser's print preview: choose Save as PDF. The date and the pa
 
 When a file changes, raise `?v=` in `index.html`, `app.js` (VER) and
 `solver.worker.js`, and "Last modified" in `index.html`.
+
+## Version 2 (2026-12-03)
+
+Port of `matlab/ver2`: the tab Special vehicle (P_U, s_U, v_U, q_U, a_U, its tick box and sketch);
+D of U by (17-1) with 8(v_U - 10), not the 80 printed in TRVINFRA-00331 v3.0; the tabs Result table
+(peak values, largest in bold) and Load effect (equivalent A/B at the critical sections of U, lowest
+in bold and shaded; `BS.equivAB`, run in the page after the load effects); Export sheet EquivalentAB;
+the report with the U items, and in the full report the A/B table and U on pages of their own, U
+first. BK4 by default. Every input box shown and checked; a tab with an error in red.
 
 ## Disclaimer
 
