@@ -15,7 +15,7 @@
 (function () {
 'use strict';
 const $ = id => document.getElementById(id);
-const VER = '2026-12-04a';
+const VER = '2026-12-04e';
 
 // ---------------------------------------------------------- default input
 const def = { L: '20 20', EI: '35E9', dL: '0.1', BK: 'BK4', dx: '0.2', w: '3', gap: '45', v: '80', shw: 'Section', EIopt: 'L/delta = 400',   // EIopt '' = EI typed
@@ -226,7 +226,9 @@ const below = (m, el) => {
     const f = $('fig').getBoundingClientRect(), r = el.getBoundingClientRect();
     m.style.left = (r.left - f.left) + 'px'; m.style.top = (r.bottom - f.top + 1) + 'px'; m.style.display = 'block';
 };
-$('tU').addEventListener('change', () => setSel($('tU').checked ? [...sel, ...usrList] : sel.filter(n => !usrList.includes(n))));
+// ticking U also ticks the type vehicles a to o, which its equivalent A/B needs (2026-12-04,
+// request of the user); unticking U leaves them
+$('tU').addEventListener('change', () => setSel($('tU').checked ? [...sel, ...typList, ...usrList] : sel.filter(n => !usrList.includes(n))));
 // a typed EI ends the computed one
 $('iEI').addEventListener('change', () => {
     ui.EIopt = ''; ui.EIkey = ''; $('iEI').classList.remove('auto');
@@ -465,7 +467,7 @@ function realSpans() {
 // no model: after an input error, or a cancelled or failed EI from the limit
 function clearResults() {
     ILa = null; IL = null; LE = null; allN = []; allR = []; allS = new Map(); sig = ''; sendKey = null; EQ = null;
-    clearPlots(); $('dynT').innerHTML = ''; setProg(null); drawTables();
+    clearPlots(); setProg(null); drawTables();
 }
 // the number of elements in the status text, before a run; above 1000 in red
 function showElements() {
@@ -750,7 +752,7 @@ async function analyse(isNew) {
             await nextFrame();
             if (!(await buildIL())) {                            // cancelled: no model, a new update starts again
                 ILa = null; LE = null; allN = []; allR = []; sig = ''; sendKey = null;
-                clearPlots(); $('dynT').innerHTML = ''; msgDone(true, t0); progEnd();
+                clearPlots(); msgDone(true, t0); progEnd();
                 return true;
             }
             setSection(null);
@@ -762,7 +764,7 @@ async function analyse(isNew) {
         msgDone(stopped, t0);
     } catch (e) {
         ILa = null; LE = null; allN = []; allR = []; EQ = null; drawTables();
-        clearPlots(); $('dynT').innerHTML = '';
+        clearPlots();
         setMsg(e && e.message ? e.message : 'error', RED);
         console.error(e);
     }
@@ -770,7 +772,6 @@ async function analyse(isNew) {
     return true;
 }
 function setHead() {
-    $('dynT').innerHTML = PL.texHTML(dynText());
     let tip = 'Element length; axles stand on nodes, so spacings it does not divide are rounded';
     if (LE && LE.snap > 1e-9) tip += `; now by up to ${gfmt(Number(LE.snap.toPrecision(2)))} m`;
     $('idL').title = tip;
@@ -800,17 +801,8 @@ async function onRun() {
 }
 function onReset() { closeMenus(); setDefaults(); updateModel(); }
 
-// the dynamic allowance and the determining length, above the model; one value for all
-// type vehicles
-function dynText() {
-    if (!LE || !inp.dyn) return '';
-    const nL = allN.filter(n => lmList.includes(n));             // LM1, LM2 ticked
-    if (nL.length === allN.length) return `${nL.join(', ')}: dynamic amplification included in the load values, $\\Phi$ = 1`;
-    let s = dynOne(allR[allN.findIndex(n => !lmList.includes(n))]);   // a type vehicle, or U alone
-    const iU = allN.indexOf('U');
-    if (iU >= 0 && allN.some(n => typList.includes(n))) s += `, U: ${allR[iU].phi.toFixed(2)}`;
-    return nL.length ? `${s}, ${nL.join(', ')}: 1` : s;
-}
+// the dynamic allowance of a load model, in the report (the text above the model removed
+// 2026-12-04, request of the user: Phi is in the tables)
 const dynOne = L => (L.type === 'U'                              // heavy transport, (17-1)
     ? `$\\Phi$ = ${L.phi.toFixed(2)}, $D = (180 + 8(v_\\mathrm{U} - 10))/(20 + L)$ = ${L.D.toFixed(1)} %, $L$ = ${L.Lphi.toFixed(1)} m`
     : `$\\Phi$ = ${L.phi.toFixed(2)}, $D = (180 + 8(v - 10))/(20 + L)$ = ${L.D.toFixed(1)} %, $L$ = ${L.Lphi.toFixed(1)} m`);
@@ -917,7 +909,7 @@ function supMenu(bi) {
     for (const t of ['pinned', 'clamped']) { const o = document.createElement('option'); o.textContent = t; s.appendChild(o); }
     s.value = sup[bi] ? 'clamped' : 'pinned';
     s.style.left = (10 + modelMap.X(mdl.xs[bi]) - 32) + 'px';
-    s.style.top = (267 + modelMap.Y(0) + 8) + 'px';
+    s.style.top = (247 + modelMap.Y(0) + 8) + 'px';
     s.addEventListener('click', e => e.stopPropagation());
     s.addEventListener('mousedown', e => e.stopPropagation());
     s.addEventListener('change', () => { sup[bi] = s.value === 'clamped'; removeSupSel(); updateModel(); });
@@ -1453,7 +1445,7 @@ function drawU() {
 // the two tables, Result table and Load effect
 function drawTables() { drawPeak(); drawEq(); }
 // Result table: the peak values over the bridge per ticked load model, as the table of peak
-// values in the report; the largest of each column in bold (M_min: the largest hogging
+// values in the report; the largest of each column bold red (M_min: the largest hogging
 // moment), several where they tie
 function drawPeak() {
     const el = $('pkT');
@@ -1471,14 +1463,14 @@ function drawPeak() {
         h += `<tr><td>${allN[k]}</td><td>${L.phi.toFixed(2)}</td>${v.map((s, c) => `<td>${cell(c, s)}</td>`).join('')}</tr>`;
     });
     h += '</tbody></table>';
-    h += `<div class="note">${PL.texHTML('Largest of each column in bold; $\\Phi$ on the axle loads, not on $q$, also on $d$ and $\\phi$')}</div>`;
+    h += `<div class="note">${PL.texHTML('Largest of each column in bold red; $\\Phi$ on the axle loads, not on $q$, also on $d$ and $\\phi$')}</div>`;
     el.innerHTML = h;
 }
 const fmtAB = v => (isFinite(v) ? (v / 1e3).toFixed(0) : '–');
 const effTex = g => (g ? `$${g.replace(/(max|min)$/, '').replace('RF', 'R')}_\\mathrm{${g.slice(-3)}}$` : '');
 const xTex = x => (isFinite(x) ? x.toFixed(1) : '');
 // Load effect: the table of the equivalent A/B, per type vehicle the A/B at which it covers U at
-// its critical sections, the lowest shaded and in bold
+// its critical sections, the lowest shaded, bold red
 function drawEq() {
     const el = $('eqT');
     if (!sel.includes('U') || !EQ) {
@@ -1490,7 +1482,8 @@ function drawEq() {
     const dyn = Q.dyn ? `<div class="dyn">${PL.texHTML(`U: $\\Phi$ = ${(1 + Q.Du / 100).toFixed(2)}, (17-1), $v_\\mathrm{U}$ = ${gfmt(Q.vU)} km/h`)}</div>` +
                         `<div>${PL.texHTML(`a to o: $\\Phi$ = ${(1 + Q.Dt / 100).toFixed(2)}, (8-1), $v$ = ${gfmt(Q.v)} km/h`)}</div>`
                       : '<div class="dyn">No dynamic allowance</div>';
-    let h = `<div>${PL.texHTML(`$A$ to $B$ as ${inp.BK}, ${T0.A / 1e3}/${T0.B / 1e3}; one lane`)}</div>`;
+    let h = `<div>${PL.texHTML('Special vehicle U: equivalent $A/B$ of the type vehicles a to o')}</div>`;   // (2026-12-04, request of the user)
+    h += `<div>${PL.texHTML(`$A$ to $B$ as ${inp.BK}, ${T0.A / 1e3}/${T0.B / 1e3}; one lane`)}</div>`;
     h += '<table><thead><tr>' + ['', '$A$ (kN)', '$B$ (kN)', 'Effect', '$x$ (m)'].map((s, c) => `<th style="width:${[24, 50, 50, 54, 46][c]}px${c === 3 ? '; text-align:left; padding-left:16px' : ''}">${PL.texHTML(s)}</th>`).join('') + '</tr></thead><tbody>';
     Q.names.forEach((n, k) => {
         const lo = k === Q.low, b = s => (lo ? `<b>${s}</b>` : s);
@@ -1498,7 +1491,7 @@ function drawEq() {
              `<td class="l" style="padding-left:16px">${PL.texHTML(effTex(Q.gov[k]))}</td><td>${b(xTex(Q.x[k]))}</td></tr>`;
     });
     h += '</tbody></table>' + dyn;
-    h += '<div class="note">Per vehicle the value at which it covers U at the critical sections of U; lowest in bold</div>';
+    h += '<div class="note">Per vehicle the value at which it covers U at the critical sections of U; lowest in bold red</div>';
     el.innerHTML = h;
 }
 async function onReport() {
@@ -1548,7 +1541,7 @@ async function buildReport(full) {
           ...(anyU ? [`Special vehicle U, a heavy transport (TRVINFRA-00331 chapter 17), in one load lane, ${inp.uv.q > 0
                           ? `with $q_\\mathrm{U}$ = ${num(inp.uv.q / 1e3)} kN/m in front of or behind it, ${num(inp.uv.a)} m or more from its outer axles, where it is unfavourable (K224267: 5 kN/m, 2.5 m)`
                           : 'without a distributed load (K224267: 5 kN/m in front of or behind it)'}; the parallel lanes of K224268 are not included. ` +
-                      'Dynamic allowance of the transport by formula (17-1), $D = (180 + 8(v_\\mathrm{U} - 10))/(20 + L)$, 0 for $v_\\mathrm{U}$ ≤ 10 km/h, on its axle loads only (version 3.0 prints 80$(v_\\mathrm{U} - 10)$, a misprint: 8 in TDOK 2013:0267 v1–v7 and TRVINFRA-00331 v1.0, v2.0, as in (8-1)).',
+                      'Dynamic allowance of the transport by formula (17-1), $D = (180 + 8(v_\\mathrm{U} - 10))/(20 + L)$, 0 for $v_\\mathrm{U}$ ≤ 10 km/h, on its axle loads only.',   // the note on the misprint 80 in v3.0 removed (2026-12-04, request of the user)
                       'Equivalent $A/B$ of U (individual load effect calculation, K164852): for each type vehicle a–o, in one load lane with its $q$ and $D$ by (8-1), the smallest $A$ (vehicle a) or $B$ (b–o) at which it gives at least the load effect of U at the critical sections of U: ' +
                       `the largest sagging and hogging moment and the largest positive and negative shear force in each span, and every vertical support reaction. $A$ and $B$ converted with $A/B$ of ${inp.BK}.`] : []),
           ...(ui.EIopt ? [eiSource(true)] : [])]);

@@ -8,7 +8,7 @@ and no build step.
 
 | File | Content |
 |---|---|
-| `index.html` | layout, as the MATLAB figure (`matlab/ver2`), 560 x 946 px: input and results in tabs |
+| `index.html` | layout, as the MATLAB figure (`matlab/ver2`), 560 x 926 px: input and results in tabs |
 | `app.js` | GUI: input, load model tick boxes, plots, Run/Cancel, Reset, Export, Print |
 | `beamstat2d.js` | solver, port of BeamStat2D.m |
 | `solver.worker.js` | Web Worker, one load model per job, or the influence lines |
@@ -30,14 +30,19 @@ When a file changes, raise `?v=` in `index.html`, `app.js` (VER) and
 
 Port of `matlab/ver2`: the tab Special vehicle (P_U, s_U, v_U, q_U, a_U, its tick box and sketch);
 D of U by (17-1) with 8(v_U - 10), not the 80 printed in TRVINFRA-00331 v3.0; the tabs Result table
-(peak values, largest in bold) and Load effect (equivalent A/B at the critical sections of U, lowest
-in bold and shaded; `BS.equivAB`, run in the page after the load effects); Export sheet EquivalentAB;
+(peak values, largest bold red) and Load effect (equivalent A/B at the critical sections of U, lowest
+bold red and shaded; `BS.equivAB`, run in the page after the load effects); Export sheet EquivalentAB;
 the report with the U items, and in the full report the A/B table and U on pages of their own, U
 first. BK4 by default. Every input box shown and checked; a tab with an error in red.
 In s_U a series a:s:b means axles at a to b, s apart, so its spacings: 4:4:16 = four axles 4 m
 apart (`parseGaps`; `2026-12-03b`). v_U below 10 km/h becomes 0 (D = 0 there by (17-1)), above
 120 km/h 120, in the box too (`2026-12-03c`). Result table and Load effect more compact (rows 16 px,
-narrower columns), Phi and the speeds of the Load effect below its table (`2026-12-04a`).
+narrower columns), Phi and the speeds of the Load effect below its table (`2026-12-04a`). The Load effect
+opens with the title "Special vehicle U: equivalent A/B of the type vehicles a to o" (`2026-12-04b`).
+The Phi text above the model removed (Phi is in the tables), the Model block 20 px lower, figure
+926 px; the peaks of both tables bold red (`2026-12-04c`). Ticking U also ticks the type vehicles
+a to o; unticking U leaves them (`2026-12-04d`). The report no longer mentions the misprint 80 in
+(17-1) of v3.0 (`2026-12-04e`).
 
 ## Disclaimer
 
