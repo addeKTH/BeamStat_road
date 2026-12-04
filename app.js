@@ -15,7 +15,7 @@
 (function () {
 'use strict';
 const $ = id => document.getElementById(id);
-const VER = '2026-12-04f';
+const VER = '2026-12-04g';
 
 // ---------------------------------------------------------- default input
 const def = { L: '20 20', EI: '35E9', dL: '0.1', BK: 'BK4', dx: '0.2', w: '3', gap: '45', v: '80', shw: 'Section', EIopt: 'L/delta = 400',   // EIopt '' = EI typed
@@ -1281,7 +1281,6 @@ function printHTML(title, body) {
       th, td { padding: 1pt 7pt; text-align: left; font-weight: normal; }
       td.r, th.r { text-align: right; } td.c, th.c { text-align: center; }
       tr.gr { border-top: 0.8pt solid #000; } tr.gr td { padding-top: 3pt; font-weight: bold; }      table.long td { padding-top: 0.5pt; padding-bottom: 0.5pt; line-height: 1.2; }
-      table.tight { font-size: 10pt; } table.tight td { padding-top: 0; padding-bottom: 0; line-height: 1.15; }
       thead tr { border-top: 0.8pt solid #000; border-bottom: 0.8pt solid #000; }
       tbody tr:last-child { border-bottom: 0.8pt solid #000; }
       figure { margin: 4pt 0 6pt; text-align: center; break-inside: avoid; }
@@ -1316,13 +1315,13 @@ class ReportDoc {
         // a cell {t, b}: bold where b (the lowest of U)
         const cell = (t, c, i) => (c && typeof c === 'object' ? `<${t} class="${al[i]}">${c.b ? '<b>' : ''}${PL.texHTML(String(c.t))}${c.b ? '</b>' : ''}</${t}>`
                                                               : `<${t} class="${al[i]}">${PL.texHTML(String(c))}</${t}>`);
-        this.b += `<table${this.compact ? ' class="tight"' : rows.length > 25 ? ' class="long"' : ''}><caption>Table ${++this.nt}:&ensp;${PL.texHTML(cap)}</caption>` +
+        this.b += `<table${rows.length > 25 ? ' class="long"' : ''}><caption>Table ${++this.nt}:&ensp;${PL.texHTML(cap)}</caption>` +
                   `<thead><tr>${head.map((c, i) => cell('th', c, i)).join('')}</tr></thead>` +
                   `<tbody>${rows.map(r => (typeof r === 'string' ? `<tr class="gr"><td colspan="${head.length}">${PL.texHTML(r)}</td></tr>` : `<tr>${r.map((c, i) => cell('td', c, i)).join('')}</tr>`)).join('')}</tbody></table>`;
     }
-    figure(svg, cap, w = 160) {                                 // w: width (mm)
+    figure(svg, cap) {
         const vb = svg.getAttribute('viewBox').split(/\s+/).map(Number);
-        svg.setAttribute('width', w + 'mm'); svg.setAttribute('height', (w * vb[3] / vb[2]).toFixed(1) + 'mm');
+        svg.setAttribute('width', '160mm'); svg.setAttribute('height', (160 * vb[3] / vb[2]).toFixed(1) + 'mm');
         this.b += `<figure>${svg.outerHTML}<figcaption>Figure ${++this.nf}:&ensp;${PL.texHTML(cap)}</figcaption></figure>`;
     }
 }
@@ -1575,7 +1574,7 @@ async function buildReport(full) {
     D.table('Bridge and traffic load.', ['', 'Value', 'Unit'], rows, ['', 'r', '']);
 
     D.h2(anyT || anyU ? `Results, ${inp.BK}` : 'Results', { newPage: true });   // LM1 alone has no bearing class
-    const uPage = anyU && multi && full;                         // full report with U: its A/B on a page of its own, U first
+    const uPage = anyU && multi;                                 // with U: its A/B on a page of its own, U first (also "Results table", 2026-12-04)
     const vt = (() => {
         if (!sel.length) return `influence lines at $x$ = ${num(xp)} m`;
         const tr = sel[0];
@@ -1583,11 +1582,10 @@ async function buildReport(full) {
         if (showMode() === 'Critical') return `influence lines and governing arrangement of load model ${tr} at the critical sections`;
         return `influence lines and governing arrangement of load model ${tr} at $x$ = ${num(xp)} m`;
     })();
-    if (uPage) D.p(`Peak values over the bridge per load model in table ${D.nt + 1}, the equivalent $A/B$ of the special vehicle U on the next page, then each load model on a page of its own, U first.`);
-    else if (multi) D.p(`Peak values over the bridge per load model in table ${D.nt + 1}, ${full ? 'each load model on the following pages' : `influence lines at the critical sections${anyU ? ' of the special vehicle U' : ''} on the next page`}.`);
+    if (uPage) D.p(`Peak values over the bridge per load model in table ${D.nt + 1}, the equivalent $A/B$ of the special vehicle U on the next page, then ${full ? 'each load model on a page of its own, U first' : 'the special vehicle U on a page of its own'}.`);
+    else if (multi) D.p(`Peak values over the bridge per load model in table ${D.nt + 1}, ${full ? 'each load model on the following pages' : 'influence lines at the critical sections on the next page'}.`);
     else if (!allR.length) D.p(`No load model is ticked: ${vt} in figure ${D.nf + 1}.`);
     else D.p(`Peak values over the bridge per load model in table ${D.nt + 1}, ${vt} in figure ${D.nf + 1}.`);
-    D.compact = anyU && multi && !full;                          // tight rows, so that the load model of U fits on the page
     if (allR.length) {
         const neg = v => (v < 0 ? '−' + (-v).toFixed(0) : v.toFixed(0));
         D.table('Peak values.', ['Load model', '$\\Phi$', '$M_\\mathrm{max}$ (kNm)', '$M_\\mathrm{min}$ (kNm)', '$V_\\mathrm{max}$ (kN)', '$d_\\mathrm{max}$ (mm)', '$\\phi_\\mathrm{max}$ (mrad)', '$R_\\mathrm{max}$ (kN)'],
@@ -1598,23 +1596,21 @@ async function buildReport(full) {
         const Q = EQ, b = (t, k) => ({ t, b: k === Q.low });
         if (uPage) D.h2('Equivalent $A/B$ of the special vehicle U', { newPage: true });
         D.p(`Equivalent $A/B$ of the special vehicle U in table ${D.nt + 1}: the type vehicle that covers U with the lowest values is ${Q.names[Q.low]}, ` +
-            `$A/B$ = ${fmtAB(Q.A[Q.low])}/${fmtAB(Q.B[Q.low])} kN. $\\Phi$ = ${(1 + Q.Du / 100).toFixed(2)} for U, ${(1 + Q.Dt / 100).toFixed(2)} for the type vehicles.` +
-            (multi && !full ? ` Load model of U in figure ${D.nf + 1}.` : ''));
+            `$A/B$ = ${fmtAB(Q.A[Q.low])}/${fmtAB(Q.B[Q.low])} kN. $\\Phi$ = ${(1 + Q.Du / 100).toFixed(2)} for U, ${(1 + Q.Dt / 100).toFixed(2)} for the type vehicles.`);
         D.table(`Equivalent $A/B$ of U, ${inp.BK}.`, ['Type vehicle', '$A$ (kN)', '$B$ (kN)', 'Governing', '$x$ (m)'],
             Q.names.map((n, k) => [b(n, k), b(fmtAB(Q.A[k]), k), b(fmtAB(Q.B[k]), k), effTex(Q.gov[k]), b(xTex(Q.x[k]), k)]), ['', 'r', 'r', '', 'r']);
-        if (multi && !full)                                      // results table only: the load model of U below its table (2026-12-04, request of the user)
-            D.figure(vehicleSvg('U'), `Load model U, axle loads in kN without $D$${inp.uv.q > 0 ? ', $q$ in front of or behind it' : ''}, dimensions in m.`, 130);
     }
-    if (multi && !full) {
-        D.h2(anyU ? 'Critical sections of the special vehicle U' : 'Critical sections', { newPage: true });
-        if (anyU) D.figure(critSvg(allR[allN.indexOf('U')]), 'Influence lines and governing arrangement of U at its critical sections.');   // U instead of the governing model (2026-12-04, request of the user)
-        else D.figure(critSvg(LE), 'Influence lines and governing load model at the critical sections.');
+    if (multi && !full && !anyU) {
+        D.h2('Critical sections', { newPage: true });
+        D.figure(critSvg(LE), 'Influence lines and governing load model at the critical sections.');
     } else if (multi) {
-        // one page per load model, the special vehicle first
-        const ord = [...allN.keys()].sort((a, c) => (allN[c] === 'U') - (allN[a] === 'U'));
+        // one page per load model, the special vehicle first; "Results table" with U: as the
+        // full report up to the page of U, the other load models left out (2026-12-04, request of the user)
+        let ord = [...allN.keys()].sort((a, c) => (allN[c] === 'U') - (allN[a] === 'U'));
+        if (!full) ord = ord.slice(0, 1);
         for (let i = 0; i < ord.length; i++) {
             const k = ord[i];
-            setProg(i / allR.length); setMsg(`printing ${allN[k]}: ${i + 1}/${allR.length}`);
+            setProg(i / ord.length); setMsg(`printing ${allN[k]}: ${i + 1}/${ord.length}`);
             await nextFrame();
             if (ui.stopReq) return null;
             const L1 = allR[k], t = `Load model ${allN[k]} (${groupOf(allN[k])})`;
