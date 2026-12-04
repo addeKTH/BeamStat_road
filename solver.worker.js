@@ -8,7 +8,7 @@
 
    Andreas Andersson, 2026-11-05 (assisted by Claude)
 ---------------------------------------------------------------------------*/
-importScripts('beamstat2d.js?v=2026-12-03c');
+importScripts('beamstat2d.js?v=2026-12-04a');
 
 let IL = null;
 

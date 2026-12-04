@@ -15,7 +15,7 @@
 (function () {
 'use strict';
 const $ = id => document.getElementById(id);
-const VER = '2026-12-03c';
+const VER = '2026-12-04a';
 
 // ---------------------------------------------------------- default input
 const def = { L: '20 20', EI: '35E9', dL: '0.1', BK: 'BK4', dx: '0.2', w: '3', gap: '45', v: '80', shw: 'Section', EIopt: 'L/delta = 400',   // EIopt '' = EI typed
@@ -1464,7 +1464,7 @@ function drawPeak() {
     const hd = ['Load model', '$\\Phi$<br>(-)', '$M_\\mathrm{max}$<br>(kNm)', '$M_\\mathrm{min}$<br>(kNm)', '$V_\\mathrm{max}$<br>(kN)',
                 '$d_\\mathrm{max}$<br>(mm)', '$\\phi_\\mathrm{max}$<br>(mrad)', '$R_\\mathrm{max}$<br>(kN)'];
     const tex = s => s.split('<br>').map(PL.texHTML).join('<br>');
-    let h = '<div>Peak values over the bridge per load model</div><table><thead><tr>' + hd.map((s, c) => `<th style="width:${c ? 50 : 96}px">${tex(s)}</th>`).join('') + '</tr></thead><tbody>';
+    let h = '<div>Peak values over the bridge per load model</div><table><thead><tr>' + hd.map((s, c) => `<th style="width:${c ? 44 : 70}px">${tex(s)}</th>`).join('') + '</tr></thead><tbody>';
     allR.forEach((L, k) => {
         const cell = (c, s) => (V[k][c] === mx[c] ? `<b>${s}</b>` : s);
         const v = [V[k][0].toFixed(0), (V[k][1] ? '−' : '') + V[k][1].toFixed(0), V[k][2].toFixed(0), V[k][3].toFixed(1), V[k][4].toFixed(1), V[k][5].toFixed(0)];
@@ -1486,17 +1486,18 @@ function drawEq() {
         return;
     }
     const Q = EQ, T0 = BS.vehicleModel('a', inp.BK);
-    let h = Q.dyn ? `<div>${PL.texHTML(`U: $\\Phi$ = ${(1 + Q.Du / 100).toFixed(2)}, (17-1), $v_\\mathrm{U}$ = ${gfmt(Q.vU)} km/h`)}</div>` +
-                    `<div>${PL.texHTML(`a to o: $\\Phi$ = ${(1 + Q.Dt / 100).toFixed(2)}, (8-1), $v$ = ${gfmt(Q.v)} km/h`)}</div>`
-                  : '<div>No dynamic allowance</div>';
-    h += `<div>${PL.texHTML(`$A$ to $B$ as ${inp.BK}, ${T0.A / 1e3}/${T0.B / 1e3}; one lane`)}</div>`;
-    h += '<table><thead><tr>' + ['', '$A$ (kN)', '$B$ (kN)', 'Effect', '$x$ (m)'].map((s, c) => `<th style="width:${[40, 64, 64, 56, 64][c]}px${c === 3 ? '; text-align:left; padding-left:20px' : ''}">${PL.texHTML(s)}</th>`).join('') + '</tr></thead><tbody>';
+    // the dynamic factors and speeds below the table (2026-12-04, request of the user)
+    const dyn = Q.dyn ? `<div class="dyn">${PL.texHTML(`U: $\\Phi$ = ${(1 + Q.Du / 100).toFixed(2)}, (17-1), $v_\\mathrm{U}$ = ${gfmt(Q.vU)} km/h`)}</div>` +
+                        `<div>${PL.texHTML(`a to o: $\\Phi$ = ${(1 + Q.Dt / 100).toFixed(2)}, (8-1), $v$ = ${gfmt(Q.v)} km/h`)}</div>`
+                      : '<div class="dyn">No dynamic allowance</div>';
+    let h = `<div>${PL.texHTML(`$A$ to $B$ as ${inp.BK}, ${T0.A / 1e3}/${T0.B / 1e3}; one lane`)}</div>`;
+    h += '<table><thead><tr>' + ['', '$A$ (kN)', '$B$ (kN)', 'Effect', '$x$ (m)'].map((s, c) => `<th style="width:${[24, 50, 50, 54, 46][c]}px${c === 3 ? '; text-align:left; padding-left:16px' : ''}">${PL.texHTML(s)}</th>`).join('') + '</tr></thead><tbody>';
     Q.names.forEach((n, k) => {
         const lo = k === Q.low, b = s => (lo ? `<b>${s}</b>` : s);
         h += `<tr${lo ? ' class="low"' : ''}><td>${b(n)}</td><td>${b(fmtAB(Q.A[k]))}</td><td>${b(fmtAB(Q.B[k]))}</td>` +
-             `<td class="l" style="padding-left:20px">${PL.texHTML(effTex(Q.gov[k]))}</td><td>${b(xTex(Q.x[k]))}</td></tr>`;
+             `<td class="l" style="padding-left:16px">${PL.texHTML(effTex(Q.gov[k]))}</td><td>${b(xTex(Q.x[k]))}</td></tr>`;
     });
-    h += '</tbody></table>';
+    h += '</tbody></table>' + dyn;
     h += '<div class="note">Per vehicle the value at which it covers U at the critical sections of U; lowest in bold</div>';
     el.innerHTML = h;
 }
