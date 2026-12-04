@@ -42,7 +42,10 @@ opens with the title "Special vehicle U: equivalent A/B of the type vehicles a t
 The Phi text above the model removed (Phi is in the tables), the Model block 20 px lower, figure
 926 px; the peaks of both tables bold red (`2026-12-04c`). Ticking U also ticks the type vehicles
 a to o; unticking U leaves them (`2026-12-04d`). The report no longer mentions the misprint 80 in
-(17-1) of v3.0 (`2026-12-04e`).
+(17-1) of v3.0 (`2026-12-04e`). Report "Results table" with U ticked: the load model of U below
+table 3 on the same page (both tables in 10 pt with tight rows, the figure 130 mm wide, so that
+LM1, a to o and U fit), and on the next page the critical sections of U instead of those of the
+governing load model (`2026-12-04f`).
 
 ## Disclaimer
 
